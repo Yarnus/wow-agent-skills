@@ -69,7 +69,7 @@ class CommandTests(unittest.TestCase):
         status, result = self.invoke(
             ["events", "AbC123", "--fight-id", "7", "--start-ms", "7000",
              "--end-ms", "9000"],
-            [report(), revision, page, revision])
+            [report(), page, revision])
 
         self.assertEqual(status, 0)
         self.assertEqual(result["status"], "ok")
@@ -94,7 +94,7 @@ class CommandTests(unittest.TestCase):
         status, result = self.invoke(
             ["events", "AbC123", "--fight-id", "7", "--start-ms", "0",
              "--end-ms", "5000"],
-            [report(), revision, page, revision])
+            [report(), page, revision])
 
         self.assertEqual(status, 0)
         self.assertEqual(result["status"], "ok")
@@ -114,7 +114,7 @@ class CommandTests(unittest.TestCase):
         status, result = self.invoke(
             ["events", "AbC123", "--fight-id", "7", "--start-ms", "7000",
              "--end-ms", "9000", "--limit", "1"],
-            [report(), revision, page_one, page_two, revision])
+            [report(), page_one, page_two, revision])
 
         self.assertEqual(status, 0)
         self.assertEqual(result["events"], [first])
@@ -132,34 +132,32 @@ class CommandTests(unittest.TestCase):
                 status, result = self.invoke(
                     ["events", "AbC123", "--fight-id", "7", "--start-ms", start,
                      "--end-ms", end],
-                    [report(), revision, page, revision])
+                    [report(), page, revision])
                 self.assertEqual(status, 0)
                 self.assertEqual(result["query"]["actual_range_ms"], [timestamp, timestamp])
                 self.assertEqual(result["events"], [event])
 
     def test_events_rejects_a_range_outside_the_attempt_before_event_retrieval(self):
-        revision = {"code": "AbC123", "revision": 2}
-
         status, result = self.invoke(
             ["events", "AbC123", "--fight-id", "7", "--start-ms", "20001",
              "--end-ms", "21000"],
-            [report(), revision])
+            [report()])
 
         self.assertEqual(status, 1)
-        self.assertIn("overlap", result["error"])
+        self.assertEqual(result["error"], "invalid_selection")
+        self.assertIn("overlap", result["message"])
         self.assertFalse(result["coverage"]["query_complete"])
         self.assertEqual([r for r in self.requests if "filterExpression" in r["variables"]], [])
 
     def test_events_expected_revision_mismatch_prevents_event_retrieval(self):
-        revision = {"code": "AbC123", "revision": 2}
-
         status, result = self.invoke(
             ["events", "AbC123", "--fight-id", "7", "--start-ms", "7000",
              "--end-ms", "9000", "--expected-revision", "3"],
-            [report(), revision])
+            [report()])
 
         self.assertEqual(status, 1)
-        self.assertIn("Revision", result["error"])
+        self.assertEqual(result["error"], "revision_changed")
+        self.assertIn("Revision", result["message"])
         self.assertFalse(result["coverage"]["query_complete"])
         self.assertEqual([r for r in self.requests if "filterExpression" in r["variables"]], [])
 
@@ -178,7 +176,7 @@ class CommandTests(unittest.TestCase):
         status, result = self.invoke(
             ["events", "AbC123", "--fight-id", "7", "--start-ms", "7000.25",
              "--end-ms", "9000.75"],
-            [report(), revision, page, revision])
+            [report(), page, revision])
 
         self.assertEqual(status, 0)
         self.assertEqual(result["events"], inside)
@@ -197,7 +195,7 @@ class CommandTests(unittest.TestCase):
         status, result = self.invoke(
             ["events", "AbC123", "--fight-id", "7", "--start-ms", "7000",
              "--end-ms", "9000"],
-            [report(), revision, page, revision])
+            [report(), page, revision])
 
         self.assertEqual(status, 0)
         self.assertEqual([actor["actor_id"] for actor in result["actors"]], [10])
@@ -212,10 +210,11 @@ class CommandTests(unittest.TestCase):
         status, result = self.invoke(
             ["events", "AbC123", "--fight-id", "7", "--start-ms", "7000.25",
              "--end-ms", "9000.75", "--spell-id", "123"],
-            [report(), revision, page, revision])
+            [report(), page, revision])
 
         self.assertEqual(status, 1)
-        self.assertIn("Spell filter", result["error"])
+        self.assertEqual(result["error"], "malformed_upstream_data")
+        self.assertIn("Spell filter", result["message"])
         self.assertFalse(result["coverage"]["query_complete"])
         self.assertNotIn("events", result)
 
@@ -230,9 +229,10 @@ class CommandTests(unittest.TestCase):
                 status, result = self.invoke(
                     ["events", "AbC123", "--fight-id", "7", "--start-ms", "7000",
                      "--end-ms", "9000", "--spell-id", "123"],
-                    [report(), revision, page])
+                    [report(), page])
                 self.assertEqual(status, 1)
-                self.assertIn("Spell filter", result["error"])
+                self.assertEqual(result["error"], "malformed_upstream_data")
+                self.assertIn("Spell filter", result["message"])
                 self.assertFalse(result["coverage"]["query_complete"])
                 self.assertNotIn("events", result)
 
@@ -260,7 +260,7 @@ class CommandTests(unittest.TestCase):
                 status, result = self.invoke(
                     ["events", "AbC123", "--fight-id", "7", "--start-ms", "7000",
                      "--end-ms", "9000"],
-                    [report(), revision, page])
+                    [report(), page])
                 self.assertEqual(status, 1)
                 self.assertFalse(result["coverage"]["query_complete"])
                 self.assertNotIn("events", result)
@@ -274,10 +274,11 @@ class CommandTests(unittest.TestCase):
         status, result = self.invoke(
             ["events", "AbC123", "--fight-id", "7", "--start-ms", "7000",
              "--end-ms", "9000", "--spell-id", "123"],
-            [report(), revision, page])
+            [report(), page])
 
         self.assertEqual(status, 1)
-        self.assertIn("ability", result["error"])
+        self.assertEqual(result["error"], "malformed_upstream_data")
+        self.assertIn("ability", result["message"])
         self.assertFalse(result["coverage"]["query_complete"])
         self.assertNotIn("events", result)
 
@@ -294,7 +295,7 @@ class CommandTests(unittest.TestCase):
                 status, result = self.invoke(
                     ["events", "AbC123", "--fight-id", "7", "--start-ms", "7000",
                      "--end-ms", "9000", "--actor-id", "10", "--actor-role", role],
-                    [report(), revision, page, revision])
+                    [report(), page, revision])
                 self.assertEqual(status, 0)
                 self.assertEqual(result["events"], expected)
                 self.assertEqual(result["query"]["filters"]["actor_role"], role)
@@ -315,7 +316,7 @@ class CommandTests(unittest.TestCase):
             ["events", "AbC123", "--fight-id", "7", "--start-ms", "7000",
              "--end-ms", "9000", "--spell-id", "123", "--event-type", "damage",
              "--actor-id", "10"],
-            [report(), revision, page, revision])
+            [report(), page, revision])
 
         self.assertEqual(status, 0)
         self.assertEqual(result["events"], matched)
@@ -348,13 +349,13 @@ class CommandTests(unittest.TestCase):
                 self.assertEqual(self.requests, [])
 
     def test_events_rejects_nonparticipant_actor_before_event_retrieval(self):
-        revision = {"code": "AbC123", "revision": 2}
         status, result = self.invoke(
             ["events", "AbC123", "--fight-id", "7", "--start-ms", "7000",
              "--end-ms", "9000", "--actor-id", "20"],
-            [report(), revision])
+            [report()])
         self.assertEqual(status, 1)
-        self.assertIn("participant", result["error"])
+        self.assertEqual(result["error"], "invalid_selection")
+        self.assertIn("participant", result["message"])
         self.assertEqual([r for r in self.requests if "filterExpression" in r["variables"]], [])
 
     def test_events_upstream_failure_after_a_page_discards_partial_evidence(self):
@@ -364,7 +365,7 @@ class CommandTests(unittest.TestCase):
         status, result = self.invoke(
             ["events", "AbC123", "--fight-id", "7", "--start-ms", "7000",
              "--end-ms", "9000"],
-            [report(), revision, page, OSError("private upstream body")])
+            [report(), page, OSError("private upstream body")])
         self.assertEqual(status, 1)
         self.assertFalse(result["coverage"]["query_complete"])
         self.assertNotIn("events", result)
@@ -374,14 +375,15 @@ class CommandTests(unittest.TestCase):
         changed = {"code": "AbC123", "revision": 3}
         event = {"timestamp": 8000, "type": "damage", "targetID": 10}
         page = revision | {"events": {"data": [event], "nextPageTimestamp": None}}
-        for replies in ([report(), revision, page | {"revision": 3}],
-                        [report(), revision, page, changed]):
+        for replies in ([report(), page | {"revision": 3}],
+                        [report(), page, changed]):
             with self.subTest(replies=replies):
                 status, result = self.invoke(
                     ["events", "AbC123", "--fight-id", "7", "--start-ms", "7000",
                      "--end-ms", "9000"], replies)
                 self.assertEqual(status, 1)
-                self.assertIn("Revision", result["error"])
+                self.assertEqual(result["error"], "revision_changed")
+                self.assertIn("Revision", result["message"])
                 self.assertFalse(result["coverage"]["query_complete"])
                 self.assertNotIn("events", result)
 
@@ -391,7 +393,7 @@ class CommandTests(unittest.TestCase):
         status, result = self.invoke(
             ["events", "AbC123", "--fight-id", "7", "--start-ms", "0",
              "--end-ms", "21000"],
-            [report(), revision, page, revision])
+            [report(), page, revision])
         self.assertEqual(status, 0)
         self.assertTrue(result["coverage"]["whole_attempt_events"])
         self.assertFalse(result["coverage"]["complete_bundle"])
@@ -415,7 +417,7 @@ class CommandTests(unittest.TestCase):
         ]
         status, result = self.invoke(
             ["deaths", "AbC123", "--fight-id", "7", "--limit", "2"],
-            [data, revision, page(events[:3], 10500), page(events[3:], None), revision])
+            [data, page(events[:3], 10500), page(events[3:], None), revision])
         self.assertEqual(status, 0)
         self.assertEqual(result["status"], "ok")
         self.assertEqual(result["identity"], {
@@ -449,7 +451,7 @@ class CommandTests(unittest.TestCase):
             "nextPageTimestamp": None}}
         status, result = self.invoke(
             ["deaths", "AbC123", "--fight-id", "7"],
-            [report(), revision, page, revision])
+            [report(), page, revision])
         self.assertEqual(status, 0)
         self.assertEqual(result["status"], "no_death")
         self.assertEqual(result["deaths"], [])
@@ -462,8 +464,7 @@ class CommandTests(unittest.TestCase):
     def test_deaths_rejects_unsupported_fight_and_invalid_upstream_death_fields(self):
         for extra in [["--fight-id", "99"], ["--fight-id", "7", "--limit", "-1"]]:
             with self.subTest(extra=extra):
-                status, result = self.invoke(["deaths", "AbC123"] + extra, [report(),
-                    {"code": "AbC123", "revision": 2}])
+                status, result = self.invoke(["deaths", "AbC123"] + extra, [report()])
                 self.assertEqual(status, 1)
                 self.assertEqual(result["status"], "error")
                 self.assertFalse(result["coverage"]["query_complete"])
@@ -477,7 +478,7 @@ class CommandTests(unittest.TestCase):
                 event[field] = value
                 status, result = self.invoke(
                     ["deaths", "AbC123", "--fight-id", "7"],
-                    [report(), revision, page(event)])
+                    [report(), page(event)])
                 self.assertEqual(status, 1)
                 self.assertEqual(result["status"], "error")
                 self.assertNotIn("deaths", result)
@@ -489,14 +490,15 @@ class CommandTests(unittest.TestCase):
         death = {"timestamp": 8000, "type": "death", "targetID": 10}
         page = revision | {"events": {"data": [death], "nextPageTimestamp": None}}
         for replies in [
-            [report(), revision, page | {"revision": 3}],
-            [report(), revision, page, changed],
+            [report(), page | {"revision": 3}],
+            [report(), page, changed],
         ]:
             with self.subTest(replies=replies):
                 status, result = self.invoke(
                     ["deaths", "AbC123", "--fight-id", "7"], replies)
                 self.assertEqual(status, 1)
-                self.assertIn("Revision", result["error"])
+                self.assertEqual(result["error"], "revision_changed")
+                self.assertIn("Revision", result["message"])
                 self.assertNotIn("deaths", result)
                 self.assertFalse(result["coverage"]["query_complete"])
 
@@ -506,7 +508,7 @@ class CommandTests(unittest.TestCase):
         page = revision | {"events": {"data": [death], "nextPageTimestamp": None}}
         status, discovery = self.invoke(
             ["deaths", "AbC123", "--fight-id", "7"],
-            [report(), revision, page, revision])
+            [report(), page, revision])
         self.assertEqual(status, 0)
         selected = discovery["deaths"][0]
         self.assertEqual(selected["timestamp"], 8000.5)
@@ -516,7 +518,7 @@ class CommandTests(unittest.TestCase):
              "--actor-id", str(selected["actor_id"]), "--death", str(selected["death"]),
              "--expected-revision", str(identity["report_revision"]),
              "--expected-death-timestamp", str(selected["timestamp"])],
-            [report(), revision, page, revision, page, revision])
+            [report(), page, page, revision])
         self.assertEqual(status, 0)
         self.assertEqual(window["status"], "ok")
         self.assertEqual(window["death"], death)
@@ -546,17 +548,17 @@ class CommandTests(unittest.TestCase):
                      "--expected-death-timestamp=" + timestamp], [])
                 self.assertEqual(status, 1)
                 self.assertEqual(result["status"], "error")
-                self.assertIn("timestamp", result["error"])
+                self.assertEqual(result["error"], "invalid_input")
+                self.assertIn("timestamp", result["message"])
                 self.assertEqual(self.requests, [])
 
     def test_guarded_window_rejects_revision_mismatch_before_death_search(self):
-        revision = {"code": "AbC123", "revision": 2}
         status, result = self.invoke(
             ["death-window", "AbC123", "--fight-id", "7", "--actor-id", "10", "--death", "1",
              "--expected-revision", "3", "--expected-death-timestamp", "8000"],
-            [report(), revision])
+            [report()])
         self.assertEqual(status, 1)
-        self.assertIn("Revision", result["error"])
+        self.assertEqual(result["error"], "revision_changed")
         self.assertEqual([r for r in self.requests if "filterExpression" in r["variables"]], [])
 
     def test_guarded_window_rejects_stale_timestamp_before_event_window_and_never_falls_back(self):
@@ -570,11 +572,12 @@ class CommandTests(unittest.TestCase):
         status, result = self.invoke(
             ["death-window", "AbC123", "--fight-id", "7", "--actor-id", "10", "--death", "1",
              "--expected-revision", "2", "--expected-death-timestamp", "12000"],
-            [report(), revision, page(candidates), revision])
+            [report(), page(candidates)])
         self.assertEqual(status, 1)
-        self.assertIn("timestamp", result["error"])
+        self.assertEqual(result["error"], "invalid_selection")
+        self.assertIn("timestamp", result["message"])
         self.assertEqual([r for r in self.requests if "filterExpression" in r["variables"]], [
-            self.requests[2]])
+            self.requests[1]])
 
     def test_guarded_window_rejects_missing_candidate_without_fallback(self):
         revision = {"code": "AbC123", "revision": 2}
@@ -582,24 +585,24 @@ class CommandTests(unittest.TestCase):
         status, result = self.invoke(
             ["death-window", "AbC123", "--fight-id", "7", "--actor-id", "10", "--death", "1",
              "--expected-revision", "2", "--expected-death-timestamp", "8000"],
-            [report(), revision, page, revision])
+            [report(), page])
         self.assertEqual(status, 1)
-        self.assertIn("ordinal", result["error"])
+        self.assertEqual(result["error"], "invalid_selection")
+        self.assertIn("ordinal", result["message"])
         self.assertNotIn("events", result)
 
     def test_guarded_window_checks_revision_between_discovery_and_window(self):
         revision = {"code": "AbC123", "revision": 2}
-        changed = {"code": "AbC123", "revision": 3}
         death = {"timestamp": 8000, "type": "death", "targetID": 10}
         page = revision | {"events": {"data": [death], "nextPageTimestamp": None}}
         status, result = self.invoke(
             ["death-window", "AbC123", "--fight-id", "7", "--actor-id", "10", "--death", "1",
              "--expected-revision", "2", "--expected-death-timestamp", "8000"],
-            [report(), revision, page, changed])
+            [report(), page | {"revision": 3}])
         self.assertEqual(status, 1)
-        self.assertIn("Revision", result["error"])
+        self.assertEqual(result["error"], "revision_changed")
         self.assertEqual([r for r in self.requests if "filterExpression" in r["variables"]], [
-            self.requests[2]])
+            self.requests[1]])
 
     def test_guarded_window_uses_the_discovered_identity_and_timestamp(self):
         revision = {"code": "AbC123", "revision": 2}
@@ -608,7 +611,7 @@ class CommandTests(unittest.TestCase):
         status, result = self.invoke(
             ["death-window", "AbC123", "--fight-id", "7", "--actor-id", "10", "--death", "1",
              "--expected-revision", "2", "--expected-death-timestamp", "8000"],
-            [report(), revision, page, revision, page, revision])
+            [report(), page, page, revision])
         self.assertEqual(status, 0)
         self.assertEqual(result["status"], "ok")
         self.assertEqual(result["identity"]["report_revision"], 2)
@@ -621,7 +624,7 @@ class CommandTests(unittest.TestCase):
             return {'code': 'AbC123', 'revision': 2, 'events': {'data': events, 'nextPageTimestamp': None}}
         status, result = self.invoke(
             ['death-window', 'AbC123', '--fight-id', '7', '--actor-id', '10'],
-            [report(), {'code': 'AbC123', 'revision': 2}, page(deaths),
+            [report(), page(deaths),
              page(deaths), {'code': 'AbC123', 'revision': 2}])
         self.assertEqual(status, 0)
         self.assertEqual(result['status'], 'ok')
@@ -640,13 +643,13 @@ class CommandTests(unittest.TestCase):
         def page(events):
             return revision | {'events': {'data': events, 'nextPageTimestamp': None}}
         args = ['death-window', 'AbC123', '--fight-id', '7', '--actor-id', '10']
-        code, result = self.invoke(args, [report(), revision, page([fake]), revision])
+        code, result = self.invoke(args, [report(), page([fake]), revision])
         self.assertEqual((code, result['status']), (0, 'no_death'))
         self.assertEqual(result['deaths'], [])
         self.assertEqual(result['death_classification']['excluded_feign_count'], 1)
         self.assertEqual(result['death_classification']['candidate_count'], 0)
         for extra, expected in [([], 'needs_selection'), (['--death', '2'], 'ok')]:
-            replies = [report(), revision, page([first, fake, second])]
+            replies = [report(), page([first, fake, second])]
             if extra:
                 replies.append(page([first, fake, second]))
             code, result = self.invoke(args + extra, replies + [revision])
@@ -660,12 +663,13 @@ class CommandTests(unittest.TestCase):
             for stage in ['search', 'window']:
                 with self.subTest(value=value, stage=stage):
                     malformed = first | {'feign': value}
-                    replies = [report(), revision, page([malformed]), page([malformed])]
+                    replies = [report(), page([malformed]), page([malformed])]
                     if stage == 'window':
-                        replies = [report(), revision, page([first]), page([malformed])]
+                        replies = [report(), page([first]), page([malformed])]
                     code, result = self.invoke(args, replies + [revision])
                     self.assertEqual((code, result['status']), (1, 'error'))
-                    self.assertIn('feign', result['error'])
+                    self.assertEqual(result['error'], 'malformed_upstream_data')
+                    self.assertIn('feign', result['message'])
                     self.assertNotIn('deaths', result)
                     self.assertFalse(result['coverage']['query_complete'])
 
@@ -676,7 +680,7 @@ class CommandTests(unittest.TestCase):
             return revision | {'events': {'data': [event], 'nextPageTimestamp': None}}
         code, result = self.invoke(
             ['death-window', 'AbC123', '--fight-id', '7', '--actor-id', '10'],
-            [report(), revision, page(death), page(death | {'feign': True}), revision])
+            [report(), page(death), page(death | {'feign': True}), revision])
         self.assertEqual(code, 1)
         self.assertFalse(result['coverage']['query_complete'])
 
@@ -690,6 +694,8 @@ class CommandTests(unittest.TestCase):
         self.assertEqual([f["fight_id"] for f in result["attempts"]], [7])
         self.assertEqual(result["attempts"][0]["participants"][0]["actor_id"], 10)
         self.assertEqual(result["identity"], {"report_code": "AbC123", "report_revision": 2})
+        self.assertIsNone(result["error"])
+        self.assertEqual(result["applicability"]["branch"], "retail")
         self.assertEqual(result["source"]["time_basis"], "report_relative_ms")
         self.assertFalse(result["coverage"]["whole_attempt_events"])
         self.assertFalse(result["display"]["truncated"])
@@ -707,11 +713,12 @@ class CommandTests(unittest.TestCase):
         death = {"timestamp": 8000, "type": "death", "targetID": 10}
         status, result = self.invoke(
             ["death-window", "AbC123", "--fight-id", "7", "--actor-id", "10"],
-            [report(), {"code": "AbC123", "revision": 2},
+            [report(),
              {"code": "AbC123", "revision": 2, "events": {"data": [death], "nextPageTimestamp": None}},
              {"code": "AbC123", "revision": 2, "events": {"data": [], "nextPageTimestamp": None}},
              {"code": "AbC123", "revision": 2}])
         self.assertEqual(status, 1)
+        self.assertEqual(result["error"], "inconsistent_window")
         self.assertFalse(result["coverage"]["query_complete"])
 
     def test_malformed_event_actor_ids_cannot_be_filtered_into_complete_results(self):
@@ -722,7 +729,7 @@ class CommandTests(unittest.TestCase):
             for stage in ("death_search", "window"):
                 with self.subTest(field=field, value=value, stage=stage):
                     malformed = death | {field: value}
-                    replies = [report(), {"code": "AbC123", "revision": 2}]
+                    replies = [report()]
                     replies += [page(malformed)] if stage == "death_search" else [page(death), page(malformed)]
                     replies += [{"code": "AbC123", "revision": 2}]
                     status, result = self.invoke(
@@ -737,7 +744,7 @@ class CommandTests(unittest.TestCase):
             return {"code": "AbC123", "revision": 2, "events": {"data": events, "nextPageTimestamp": None}}
         status, result = self.invoke(
             ["death-window", "AbC123", "--fight-id", "7", "--actor-id", "10"],
-            [report(), {"code": "AbC123", "revision": 2}, page([other, death]),
+            [report(), page([other, death]),
              page([other, death]), {"code": "AbC123", "revision": 2}])
         self.assertEqual(status, 0)
         self.assertEqual(result["events"], [death])
@@ -784,7 +791,8 @@ class CommandTests(unittest.TestCase):
                           {"Retry-After": "30"}, io.BytesIO(b"secret-secret"))
         status, result = self.invoke(["index", "AbC123"], [error])
         self.assertEqual(status, 1)
-        self.assertIn("rate limit", result["error"])
+        self.assertEqual(result["error"], "rate_limited")
+        self.assertIn("rate limit", result["message"])
 
     def test_independent_script_entrypoint_help_and_missing_credentials(self):
         with tempfile.TemporaryDirectory() as cwd:
@@ -813,14 +821,15 @@ class CommandTests(unittest.TestCase):
         death = {"code": "AbC123", "revision": 2, "events": {
             "data": [{"timestamp": 8000, "type": "death", "targetID": 10}], "nextPageTimestamp": None}}
         final = {"code": "AbC123", "revision": 2}
-        replies = [report(), final, death, death, final]
-        for position in [1, 2, 3, 4]:
+        replies = [report(), death, death, final]
+        for position in [1, 2, 3]:
             changed = list(replies)
             changed[position] = replies[position] | {"revision": 3}
             with self.subTest(position=position):
                 status, result = self.invoke(
                     ["death-window", "AbC123", "--fight-id", "7", "--actor-id", "10"], changed)
                 self.assertEqual(status, 1)
+                self.assertEqual(result["error"], "revision_changed")
                 self.assertNotIn("events", result)
 
     def test_selected_second_death_has_resolvable_event_actor_identities(self):
@@ -829,7 +838,7 @@ class CommandTests(unittest.TestCase):
         event = {"timestamp": 18500, "type": "damage", "sourceID": 20, "targetID": 10, "abilityGameID": 123}
         status, result = self.invoke(
             ["death-window", "AbC123", "--fight-id", "7", "--actor-id", "10", "--death", "2"],
-            [report(), {"code": "AbC123", "revision": 2},
+            [report(),
              {"code": "AbC123", "revision": 2, "events": {"data": deaths, "nextPageTimestamp": None}},
              {"code": "AbC123", "revision": 2, "events": {"data": [event, deaths[1]], "nextPageTimestamp": None}},
              {"code": "AbC123", "revision": 2}])
@@ -863,7 +872,7 @@ class CommandTests(unittest.TestCase):
     def test_upstream_failure_after_a_page_returns_only_a_safe_error(self):
         status, result = self.invoke(
             ["death-window", "AbC123", "--fight-id", "7", "--actor-id", "10"],
-            [report(), {"code": "AbC123", "revision": 2},
+            [report(),
              {"code": "AbC123", "revision": 2, "events": {
                  "data": [{"timestamp": 8000, "type": "death", "targetID": 10}], "nextPageTimestamp": 9000}},
              OSError("secret-token")])
@@ -883,7 +892,7 @@ class CommandTests(unittest.TestCase):
             with self.subTest(page=page):
                 status, result = self.invoke(
                     ["death-window", "AbC123", "--fight-id", "7", "--actor-id", "10"],
-                    [report(), {"code": "AbC123", "revision": 2},
+                    [report(),
                      {"code": "AbC123", "revision": 2, "events": page}])
                 self.assertEqual(status, 1)
                 self.assertEqual(result["status"], "error")
@@ -897,7 +906,7 @@ class CommandTests(unittest.TestCase):
             with self.subTest(expected=expected):
                 status, result = self.invoke(
                     ["death-window", "AbC123", "--fight-id", "7", "--actor-id", "10"],
-                    [report(), {"code": "AbC123", "revision": 2},
+                    [report(),
                      {"code": "AbC123", "revision": 2, "events": {"data": deaths, "nextPageTimestamp": None}},
                      {"code": "AbC123", "revision": 2}])
                 self.assertEqual(status, 0)
@@ -916,7 +925,7 @@ class CommandTests(unittest.TestCase):
                                        "events": {"data": events, "nextPageTimestamp": cursor}}
         status, result = self.invoke(
             ["death-window", "AbC123", "--fight-id", "7", "--actor-id", "10", "--limit", "1"],
-            [report(), {"code": "AbC123", "revision": 2}, page([death], None),
+            [report(), page([death], None),
              page([damage, death], 8100), page([cast], None), {"code": "AbC123", "revision": 2}])
         self.assertEqual(status, 0)
         self.assertEqual(result["events"], [damage])
@@ -930,6 +939,27 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(event_requests[0]["variables"]["filterExpression"], "type = 'death'")
         self.assertEqual(event_requests[1]["variables"]["filterExpression"], "")
         self.assertEqual(event_requests[2]["variables"]["endTime"], 13000)
+
+    def test_inprogress_fight_with_unclosed_times_and_uppercase_host_are_accepted(self):
+        data = report()
+        data["fights"].append(data["fights"][0] | {"id": 8, "inProgress": True, "startTime": 15000, "endTime": 0})
+        status, result = self.invoke(
+            ["index", "https://WWW.WARCRAFTLOGS.COM/reports/AbC123"],
+            [data, {"code": "AbC123", "revision": 2}])
+        self.assertEqual(status, 0)
+        self.assertEqual([f["fight_id"] for f in result["attempts"]], [7])
+        self.assertEqual(result["coverage"]["excluded_fights"], 1)
+
+    def test_explicit_death_ordinal_with_zero_deaths_is_rejected(self):
+        revision = {"code": "AbC123", "revision": 2}
+        empty = revision | {"events": {"data": [], "nextPageTimestamp": None}}
+        status, result = self.invoke(
+            ["death-window", "AbC123", "--fight-id", "7", "--actor-id", "10", "--death", "1"],
+            [report(), empty])
+        self.assertEqual(status, 1)
+        self.assertEqual(result["error"], "invalid_selection")
+        self.assertIn("ordinal", result["message"])
+        self.assertFalse(result["coverage"]["query_complete"])
 
 
 if __name__ == "__main__":

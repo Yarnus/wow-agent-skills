@@ -29,10 +29,10 @@ def main(argv=None):
     spells.add_argument('--cache-dir', type=Path, default=Path.home() / '.cache/wow-localization')
     args = parser.parse_args(argv)
     try:
-        if bool(args.ids) == bool(args.input) or (args.build and not re.fullmatch(BUILD, args.build)):
+        if bool(args.ids) == (args.input is not None) or (args.build is not None and not re.fullmatch(BUILD, args.build)):
             raise ValueError
         items = (json.loads(sys.stdin.read() if args.input == '-' else Path(args.input).read_text(encoding='utf-8'))
-                 if args.input else [{'spell_id': i} for i in args.ids])
+                 if args.input is not None else [{'spell_id': i} for i in args.ids])
         if not isinstance(items, list) or not items:
             raise ValueError
         for item in items:
@@ -43,21 +43,24 @@ def main(argv=None):
     except (OSError, ValueError, UnicodeError):
         print(json.dumps({'status': 'error', 'error': 'invalid_input', 'results': []}))
         return 1
-    source = SOURCE + '?' + urllib.parse.urlencode({'locale': 'zhCN', **({'build': args.build} if args.build else {})})
+    source = SOURCE + '?' + urllib.parse.urlencode({'locale': 'zhCN', **({'build': args.build} if args.build is not None else {})})
     error = None
-    cache_path = args.cache_dir.expanduser() / ((args.build or 'default') + '.zhCN.json')
+    cache_path = args.cache_dir.expanduser() / ((args.build if args.build is not None else 'default') + '.zhCN.cache')
     cached = None
     try:
-        envelope = json.loads(cache_path.read_text(encoding='utf-8'))
-        data = envelope['data']
-        if (envelope['sha256'] == hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
-                and data['source'] == source and isinstance(data['build'], str)
-                and re.fullmatch(BUILD, data['build']) and isinstance(data['names'], dict) and data['names']
-                and all(isinstance(key, str) and re.fullmatch(r'[1-9][0-9]*', key)
-                        and isinstance(value, list)
-                        and all(isinstance(name, str) and name.strip() for name in value)
-                        and len(value) == len(set(value)) for key, value in data['names'].items())):
-            cached = data
+        digest, sep, payload = cache_path.read_text(encoding='utf-8').partition('\n')
+        if sep and digest == hashlib.sha256(payload.encode()).hexdigest():
+            data = json.loads(payload)
+            if (isinstance(data, dict)
+                    and data.get('source') == source and isinstance(data.get('build'), str)
+                    and re.fullmatch(BUILD, data['build'])
+                    and (args.build is None or data['build'] == args.build)
+                    and isinstance(data.get('names'), dict) and data['names']
+                    and all(isinstance(key, str) and key.isascii() and key.isdigit() and not key.startswith('0')
+                            and isinstance(value, list)
+                            and all(isinstance(name, str) and name.strip() for name in value)
+                            and len(value) == len(set(value)) for key, value in data['names'].items())):
+                cached = data
     except (OSError, ValueError, KeyError, TypeError):
         pass
     data = cached
@@ -73,7 +76,7 @@ def main(argv=None):
                     raise ValueError
                 build = match.group(1)
                 names = {}
-                reader = csv.DictReader(io.StringIO(response.read().decode('utf-8-sig')), strict=True)
+                reader = csv.DictReader(io.TextIOWrapper(response, encoding='utf-8-sig', newline=''), strict=True)
                 if reader.fieldnames != ['ID', 'Name_lang']:
                     raise ValueError
                 for row in reader:
@@ -87,12 +90,16 @@ def main(argv=None):
                     raise ValueError
                 data = {'names': names, 'build': build, 'source': source}
             downloaded = True
-            cache_path.parent.mkdir(parents=True, exist_ok=True)
-            with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=cache_path.parent, delete=False) as handle:
-                temporary = Path(handle.name)
-                json.dump({'data': data, 'sha256': hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()}, handle)
-            os.replace(temporary, cache_path)
-            cache_status = 'refreshed' if args.refresh else 'stored'
+            if args.build is None or args.build == build:
+                cache_path.parent.mkdir(parents=True, exist_ok=True)
+                with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=cache_path.parent, delete=False) as handle:
+                    temporary = Path(handle.name)
+                    payload = json.dumps(data, sort_keys=True)
+                    handle.write(hashlib.sha256(payload.encode()).hexdigest() + '\n' + payload)
+                os.replace(temporary, cache_path)
+                cache_status = 'refreshed' if args.refresh else 'stored'
+            else:
+                cache_status = 'miss'
         except (OSError, http.client.HTTPException, ValueError, csv.Error) as exc:
             if downloaded:
                 error = 'cache_write_failed'
@@ -105,7 +112,7 @@ def main(argv=None):
             if temporary is not None:
                 temporary.unlink(missing_ok=True)
     names, build = (data['names'], data['build']) if data else ({}, None)
-    if data and args.build and args.build != build and not error:
+    if data and args.build is not None and args.build != build and not error:
         error = 'build_mismatch'
     results = []
     for item in items:
@@ -116,7 +123,7 @@ def main(argv=None):
                         'display_name': name or item.get('original_name') or str(spell_id),
                         'locale': 'zhCN', 'build': build, 'source': source,
                         'match_status': ('upstream_error' if not data else 'matched' if name else 'ambiguous' if matches else 'missing'),
-                        'build_status': 'unknown' if build is None else 'matched' if args.build == build else 'mismatch' if args.build else 'not_requested'})
+                        'build_status': 'unknown' if build is None else 'matched' if args.build == build else 'mismatch' if args.build is not None else 'not_requested'})
     print(json.dumps({'status': ('degraded' if data else 'error') if error else 'ok',
                       'error': error, 'cache_status': cache_status, 'results': results}, ensure_ascii=False))
     return 1 if error else 0

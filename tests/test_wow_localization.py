@@ -129,13 +129,13 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(result['results'][0]['localized_name'], '真言术：盾')
 
     def test_corrupt_cache_is_replaced_not_used_as_names(self):
-        invalid = {'names': {'17': [42]}, 'build': 'unknown', 'source': 'https://wago.tools/db2/SpellName/csv?locale=zhCN'}
-        signed_invalid = json.dumps({'data': invalid, 'sha256': hashlib.sha256(json.dumps(invalid, sort_keys=True).encode()).hexdigest()})
-        for content in ('[]', '{broken', '{"data": null, "sha256": "bad"}', signed_invalid):
+        invalid = json.dumps({'names': {'17': [42]}, 'build': 'unknown', 'source': 'https://wago.tools/db2/SpellName/csv?locale=zhCN'}, sort_keys=True)
+        signed_invalid = hashlib.sha256(invalid.encode()).hexdigest() + '\n' + invalid
+        for content in ('[]', '{broken', 'bad\n{}', signed_invalid):
             with self.subTest(content=content), tempfile.TemporaryDirectory() as root:
                 args = ['spells', '17', '--cache-dir', root]
                 self.invoke(args)
-                for path in Path(root).glob('*.json'):
+                for path in Path(root).glob('*.cache'):
                     path.write_text(content)
                 code, result = self.invoke(args)
                 self.assertEqual(code, 0)
@@ -164,7 +164,7 @@ class CommandTests(unittest.TestCase):
             return {'code': 'AbC123', 'revision': 2, 'events': {'data': events, 'nextPageTimestamp': None}}
         code, evidence = WclCommandTests().invoke(
             ['death-window', 'AbC123', '--fight-id', '7', '--actor-id', '10'],
-            [report(), {'code': 'AbC123', 'revision': 2}, page([death]), page([event, death]),
+            [report(), page([death]), page([event, death]),
              {'code': 'AbC123', 'revision': 2}])
         self.assertEqual(code, 0)
         before = json.dumps(evidence, sort_keys=True)
@@ -202,3 +202,24 @@ class CommandTests(unittest.TestCase):
             'display_name': '真言术：盾', 'locale': 'zhCN', 'build': '12.1.0.69587',
             'source': 'https://wago.tools/db2/SpellName/csv?locale=zhCN&build=12.1.0.69587',
             'match_status': 'matched', 'build_status': 'matched'})
+
+    def test_empty_build_or_input_flags_are_rejected_before_network(self):
+        for args in (['spells', '17', '--build', ''], ['spells', '17', '--input', '']):
+            with self.subTest(args=args), tempfile.TemporaryDirectory() as root:
+                code, result = self.invoke(args + ['--cache-dir', root], AssertionError('invalid input must not fetch'))
+                self.assertEqual(code, 1)
+                self.assertEqual(result['error'], 'invalid_input')
+                self.assertEqual(result['results'], [])
+
+    def test_build_mismatch_does_not_poison_requested_build_cache(self):
+        with tempfile.TemporaryDirectory() as root:
+            args = ['spells', '17', '--cache-dir', root, '--build', '12.1.5.69848']
+            code, mismatch = self.invoke(args, Response(build='12.1.0.69587'))
+            self.assertEqual(code, 1)
+            self.assertEqual(mismatch['error'], 'build_mismatch')
+            self.assertEqual(mismatch['cache_status'], 'miss')
+            code, recovered = self.invoke(args, Response(build='12.1.5.69848'))
+            self.assertEqual(code, 0)
+            self.assertEqual(recovered['status'], 'ok')
+            self.assertEqual(recovered['cache_status'], 'stored')
+            self.assertEqual(recovered['results'][0]['build'], '12.1.5.69848')

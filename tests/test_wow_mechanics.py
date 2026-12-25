@@ -219,7 +219,7 @@ class CommandTests(unittest.TestCase):
         def page(events):
             return {'code': 'AbC123', 'revision': 2, 'events': {'data': events, 'nextPageTimestamp': None}}
         code, evidence = WclTests().invoke(['death-window', 'AbC123', '--fight-id', '7', '--actor-id', '10'],
-            [report(), {'code': 'AbC123', 'revision': 2}, page([death]), page([event, death]), {'code': 'AbC123', 'revision': 2}])
+            [report(), page([death]), page([event, death]), {'code': 'AbC123', 'revision': 2}])
         self.assertEqual(code, 0)
         original = json.dumps(evidence, sort_keys=True)
         matches = [e for e in evidence['events'] if e.get('abilityGameID') == spell_id]
@@ -247,7 +247,7 @@ class CommandTests(unittest.TestCase):
         def page(items, next_time=None):
             return {'code': 'AbC123', 'revision': 2, 'events': {'data': items, 'nextPageTimestamp': next_time}}
         code, evidence = WclTests().invoke(['death-window', 'AbC123', '--fight-id', '7', '--actor-id', '10'],
-            [metadata, {'code': 'AbC123', 'revision': 2}, page([death]),
+            [metadata, page([death]),
              page(events[:3], 5000), page(events[3:] + [death]), {'code': 'AbC123', 'revision': 2}])
         self.assertEqual(code, 0)
         self.assertEqual(evidence['events'], events + [death])
@@ -280,3 +280,35 @@ class CommandTests(unittest.TestCase):
         self.assertIn(1300685, mechanic['signals'][0]['spell_ids'])
         self.assertTrue(mechanic['fact']['sources'])
         self.assertTrue(result['knowledge_gaps'])
+
+    def test_branch_difficulty_and_ambiguous_boss_matching_are_case_insensitive(self):
+        code, result = self.invoke(['query', "Ula'tek", '--branch', 'Retail', '--difficulty', 'Heroic', '--build', '12.1.0.69587'])
+        self.assertEqual(code, 0)
+        self.assertEqual(result['applicability']['branch'], 'retail')
+        self.assertEqual(result['applicability']['difficulty'], 'heroic')
+        for boss in ('Boss', 'LAST'):
+            with self.subTest(boss=boss):
+                code, err = self.invoke(['query', boss, '--branch', 'retail', '--difficulty', 'heroic'])
+                self.assertEqual((code, err['error']), (1, 'ambiguous_identity'))
+
+    def test_verify_sources_rejects_non_csv_content_type_and_overflow_columns(self):
+        def bad_content_type(request, **kwargs):
+            response = self.sources()(request, **kwargs)
+            if '/JournalEncounterSection/' in request.full_url:
+                response.headers.replace_header('Content-Type', 'text/html')
+            return response
+        code, result = self.invoke(ARGS + ['--verify-sources'], bad_content_type)
+        self.assertEqual(code, 1)
+        self.assertEqual(result['sources'][0]['verification'], 'invalid_content')
+
+        def overflow_column(request, **kwargs):
+            response = self.sources()(request, **kwargs)
+            if '/JournalSectionXDifficulty/' in request.full_url:
+                body = response.getvalue().replace(b'19118,15,36999', b'19118,15,36999,extra')
+                altered = io.BytesIO(body)
+                altered.headers = response.headers
+                return altered
+            return response
+        code, result = self.invoke(ARGS + ['--verify-sources'], overflow_column)
+        self.assertEqual(code, 1)
+        self.assertEqual(result['sources'][1]['verification'], 'invalid_content')
