@@ -39,7 +39,7 @@ const sampleRankingsBody = `{
               "amount": 120000.0,
               "duration": 310000,
               "server": {"name": "Tarren Mill", "region": "EU"},
-              "report": {"code": "", "fightID": 0}
+              "report": {"code": "a:ANON123", "fightID": 13}
             },
             {
               "name": "TooFast",

@@ -7,11 +7,14 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"regexp"
 	"slices"
 	"time"
 )
 
 const rankingTTL = 30 * time.Minute
+
+var accessibleReportCode = regexp.MustCompile(`^[A-Za-z0-9]+$`)
 
 const rankingsQuery = `
 query EncounterRankings(
@@ -267,7 +270,7 @@ func buildRankingsResult(raw json.RawMessage, o options, cacheHit bool, fetchedA
 		}
 		accessible := false
 		var report any
-		if r.Report != nil && r.Report.Code != "" && r.Report.FightID > 0 {
+		if r.Report != nil && accessibleReportCode.MatchString(r.Report.Code) && r.Report.FightID > 0 {
 			accessible = true
 			report = object{
 				"code":               r.Report.Code,
