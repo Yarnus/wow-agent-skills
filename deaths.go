@@ -84,7 +84,7 @@ func planWindow(result object, f *attempt, s stream, o options) (*window, error)
 		return nil, failure("invalid_selection", "Death ordinal does not identify a candidate")
 	}
 	selected := candidates[ordinal-1]
-	if o.revision != 0 && selected.Timestamp != o.timestamp {
+	if o.revision >= 0 && selected.Timestamp != o.timestamp {
 		return nil, failure("invalid_selection", "Selected death timestamp does not match")
 	}
 	requested := [2]float64{selected.Timestamp - float64(o.before), selected.Timestamp + float64(o.after)}
@@ -126,7 +126,7 @@ func merge(windows []*window) []group {
 	return groups
 }
 func (c *client) windows(idx *reportIndex, f *attempt, s stream, o options) (object, error) {
-	if o.revision != 0 {
+	if o.revision >= 0 {
 		if err := c.check(); err != nil {
 			return nil, err
 		}

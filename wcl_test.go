@@ -95,7 +95,6 @@ func TestBatchCacheAndRevision(t *testing.T) {
 	if r, err := c.execute(sub); err == nil || r != nil {
 		t.Fatal("stale revision accepted")
 	}
-	o.revision = 0
 	if _, err = c.execute(o); err != nil || windows.Load() != 2 {
 		t.Fatal("cache reused across revisions", err)
 	}
@@ -244,8 +243,69 @@ func TestAgentContract(t *testing.T) {
 	}
 }
 
+func TestDecimalFlags(t *testing.T) {
+	o := optionsFor(t, "events ABC --fight-id 010 --actor-id 010 --spell-id 017 --start-ms 1 --end-ms 2")
+	if o.fight != 10 || o.actor != 10 || o.spell != 17 {
+		t.Fatalf("non-decimal IDs: %+v", o)
+	}
+}
+
+func TestZeroRevisionGuard(t *testing.T) {
+	rev := 0
+	c := synthetic(t, func(_ int, q string, _ object) (int, string) {
+		switch q {
+		case reportQuery:
+			return rev, testReport
+		case eventQuery:
+			return rev, page(deaths, "null")
+		}
+		return rev, ""
+	})
+	o := optionsFor(t, "death-window ABC --fight-id 7 --actor-id 10 --death 1 --expected-revision 0 --expected-death-timestamp 8000")
+	if _, err := c.execute(o); err != nil {
+		t.Fatal(err)
+	}
+	o.timestamp++
+	if _, err := c.execute(o); err == nil || errorResult(err)["error"] != "invalid_selection" {
+		t.Fatal("ignored death timestamp at revision zero")
+	}
+	rev++
+	if _, err := c.execute(o); err == nil || errorResult(err)["error"] != "revision_changed" {
+		t.Fatal("ignored revision zero")
+	}
+}
+
+func TestEventCursorBoundary(t *testing.T) {
+	for _, cursor := range []string{"1500", "1600"} {
+		c := synthetic(t, func(call int, _ string, _ object) (int, string) {
+			next := "null"
+			if call == 1 {
+				next = cursor
+			}
+			return 1, page(fmt.Sprintf(`[{"timestamp":1600,"type":"damage","amount":%d}]`, call), next)
+		})
+		s, err := c.pages(7, 1000, 2000, "damage", 0)
+		if cursor == "1500" {
+			if err == nil || errorResult(err)["error"] != "malformed_upstream_data" || c.calls.Load() != 1 {
+				t.Fatal("accepted cursor before last event")
+			}
+		} else if err != nil || len(s.Events) != 2 {
+			t.Fatal("lost same-timestamp events", err)
+		}
+	}
+}
+
 func TestInvalidInputs(t *testing.T) {
-	for _, input := range []string{"index https://example.org/reports/ABC", "death-window ABC --fight-id 7 --actor-id 10 --expected-revision 2", "analyze ABC --fight-id 7 --actors 10,10", "events ABC --fight-id 7 --start-ms NaN --end-ms 2", "events ABC --fight-id 7 --start-ms 1 --end-ms 2 --event-type unknown", "events ABC --fight-id 7 --start-ms 1 --end-ms 2 --actor-role source"} {
+	for _, input := range []string{
+		"participants ABC --fight-id 7 --expected-revision -1",
+		"participants ABC --fight-id 0x10",
+		"index https://example.org/reports/ABC",
+		"death-window ABC --fight-id 7 --actor-id 10 --expected-revision 2",
+		"analyze ABC --fight-id 7 --actors 10,10",
+		"events ABC --fight-id 7 --start-ms NaN --end-ms 2",
+		"events ABC --fight-id 7 --start-ms 1 --end-ms 2 --event-type unknown",
+		"events ABC --fight-id 7 --start-ms 1 --end-ms 2 --actor-role source",
+	} {
 		if _, err := parseWCL(strings.Fields(input)); err == nil {
 			t.Fatal(input)
 		}

@@ -87,9 +87,21 @@ func TestParticipantsLookupWarningsAndCache(t *testing.T) {
 	if rBad, err := c.execute(o); err == nil || rBad != nil || errorResult(err)["error"] != "revision_changed" {
 		t.Fatalf("expected revision_changed, got r=%v err=%v", rBad, err)
 	}
-	o.revision = 0
+	o = optionsFor(t, "participants ABC --fight-id 7")
 	if _, err := c.execute(o); err != nil || detailCalls.Load() != 2 {
 		t.Fatalf("expected cache miss on new revision: calls=%d err=%v", detailCalls.Load(), err)
+	}
+}
+
+func TestConflictingPlayerDetails(t *testing.T) {
+	for _, roles := range []string{
+		`"tanks":[{"id":10}],"dps":[{"id":10}]`,
+		`"dps":[{"id":10,"specs":[{"spec":"Fire"}]},{"id":10,"specs":[{"spec":"Frost"}]}]`,
+	} {
+		raw := []byte(`{"playerDetails":{"data":{"playerDetails":{` + roles + `}}}}`)
+		if _, err := parsePlayerDetails(raw); err == nil || errorResult(err)["error"] != "malformed_upstream_data" {
+			t.Fatalf("accepted conflicting details: %s", roles)
+		}
 	}
 }
 

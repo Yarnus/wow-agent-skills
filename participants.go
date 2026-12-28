@@ -129,7 +129,7 @@ func parsePlayerDetails(raw []byte) (map[int]resolvedDetail, error) {
 	out := map[int]resolvedDetail{}
 	add := func(role string, items []rawPlayerDetail) error {
 		for _, item := range items {
-			if item.ID <= 0 {
+			if _, duplicate := out[item.ID]; item.ID <= 0 || duplicate {
 				return bad
 			}
 			specs := []string{}

@@ -192,8 +192,12 @@ func TestRankingsErrors(t *testing.T) {
 		{"wrong_encounter", strings.Replace(sampleRankingsBody, `"id": 3009`, `"id": 3010`, 1), "malformed_upstream_data", 200},
 		{"wrong_page", strings.Replace(sampleRankingsBody, `"page": 1`, `"page": 2`, 1), "malformed_upstream_data", 200},
 		{"invalid_page", strings.Replace(sampleRankingsBody, `"page": 1`, `"page": 0`, 1), "malformed_upstream_data", 200},
-		{"malformed_rankings", `{"data":{"worldData":{"encounter":{"id":3009,"characterRankings":{"rankings":null}}}}}`, "malformed_upstream_data", 200},
-		{"missing_duration", `{"data":{"worldData":{"encounter":{"id":3009,"characterRankings":{"rankings":[{"name":"A","amount":100}]}}}}}`, "malformed_upstream_data", 200},
+		{"wrong_class", strings.Replace(sampleRankingsBody, `"Mage"`, `"Warrior"`, 1), "malformed_upstream_data", 200},
+		{"wrong_spec", strings.Replace(sampleRankingsBody, `"Frost"`, `"Fire"`, 1), "malformed_upstream_data", 200},
+		{"missing_more", strings.Replace(sampleRankingsBody, `"hasMorePages": true,`, "", 1), "malformed_upstream_data", 200},
+		{"null_more", strings.Replace(sampleRankingsBody, `"hasMorePages": true`, `"hasMorePages": null`, 1), "malformed_upstream_data", 200},
+		{"malformed_rankings", `{"data":{"worldData":{"encounter":{"id":3009,"characterRankings":{"hasMorePages":false,"rankings":null}}}}}`, "malformed_upstream_data", 200},
+		{"missing_duration", `{"data":{"worldData":{"encounter":{"id":3009,"characterRankings":{"hasMorePages":false,"rankings":[{"class":"Mage","spec":"Frost","name":"A","amount":100}]}}}}}`, "malformed_upstream_data", 200},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := rankingsClient(t, tc.status, tc.body, nil)
@@ -207,6 +211,15 @@ func TestRankingsErrors(t *testing.T) {
 				t.Fatalf("unexpected error result: %v", res)
 			}
 		})
+	}
+}
+
+func TestRankingsNameVariantsAndLastPage(t *testing.T) {
+	body := strings.NewReplacer(`"Mage"`, `"Death Knight"`, `"Frost"`, `"FROST"`, `"hasMorePages": true`, `"hasMorePages": false`).Replace(sampleRankingsBody)
+	o := optionsFor(t, "rankings --encounter-id 03009 --difficulty 04 --class DeathKnight --spec Frost --limit 010")
+	r, err := rankingsClient(t, 200, body, nil).rankings(o)
+	if err != nil || o.limit != 10 || r["pagination"].(object)["has_more_pages"] != false {
+		t.Fatalf("unexpected last page: %v, %v", r, err)
 	}
 }
 

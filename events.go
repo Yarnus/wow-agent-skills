@@ -88,7 +88,7 @@ func expression(kind string, spell int) string {
 }
 func (c *client) pages(fight int, start, end float64, kind string, spell int) (stream, error) {
 	expr := expression(kind, spell)
-	key := fmt.Sprintf("events:%d:%s", fight, expr)
+	key := fmt.Sprintf("events:v2:%d:%s", fight, expr)
 	if data, lo, hi := c.load(key, start, end); data != nil {
 		var cached stream
 		if json.Unmarshal(data, &cached) == nil && cached.Start == lo && cached.End == hi && cached.Pages > 0 && cached.Events != nil {
@@ -124,6 +124,9 @@ func (c *client) pages(fight int, start, end float64, kind string, spell int) (s
 		var next float64
 		if json.Unmarshal(page.Events.NextPageTimestamp, &next) != nil || next <= cursor || next > end {
 			return stream{}, failure("malformed_upstream_data", "Invalid pagination cursor")
+		}
+		if n := len(page.Events.Data); n > 0 && next < page.Events.Data[n-1].Timestamp {
+			return stream{}, failure("malformed_upstream_data", "Pagination cursor precedes the last event")
 		}
 		cursor = next
 	}

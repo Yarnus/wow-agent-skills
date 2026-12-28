@@ -9,6 +9,7 @@ import (
 	"os"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -53,17 +54,17 @@ func parseRankings(args []string) (options, error) {
 	fs.BoolVar(&o.noCache, "no-cache", false, "disable disk cache")
 	fs.BoolVar(&o.refresh, "refresh", false, "bypass cached rankings and fetch fresh data")
 	fs.BoolVar(&o.stats, "stats", false, "write timings and request counts to stderr")
-	fs.IntVar(&o.encounter, "encounter-id", 0, "WCL encounter ID")
-	fs.IntVar(&o.difficulty, "difficulty", 0, "WCL difficulty ID")
+	decimalFlag(fs, &o.encounter, "encounter-id", 0, "WCL encounter ID")
+	decimalFlag(fs, &o.difficulty, "difficulty", 0, "WCL difficulty ID")
 	fs.StringVar(&o.class, "class", "", "class name (e.g. Mage)")
 	fs.StringVar(&o.spec, "spec", "", "specialization name (e.g. Frost)")
 	fs.StringVar(&o.metric, "metric", "dps", "dps, hps or bossdps")
-	fs.IntVar(&o.partition, "partition", 0, "optional WCL partition ID")
-	fs.IntVar(&o.page, "page", 1, "ranking page (1-based)")
+	decimalFlag(fs, &o.partition, "partition", 0, "optional WCL partition ID")
+	decimalFlag(fs, &o.page, "page", 1, "ranking page (1-based)")
 	fs.BoolVar(&o.combatantInfo, "include-combatant-info", false, "include talents and gear summary")
 	fs.Float64Var(&o.durationMin, "duration-min-ms", -1, "minimum kill duration in ms")
 	fs.Float64Var(&o.durationMax, "duration-max-ms", -1, "maximum kill duration in ms")
-	fs.IntVar(&o.limit, "limit", 10, "display limit")
+	decimalFlag(fs, &o.limit, "limit", 10, "display limit")
 	if fs.Parse(args) != nil || fs.NArg() != 0 || emptyFlag(fs) {
 		return o, invalid
 	}
@@ -149,7 +150,7 @@ type rawEncounterRanking struct {
 
 type rawRankingPage struct {
 	Page         int
-	HasMorePages bool
+	HasMorePages *bool
 	Rankings     []rawRankingEntry
 }
 
@@ -231,6 +232,12 @@ func (c *client) rankings(o options) (object, error) {
 	return res, nil
 }
 
+func sameRankingName(actual, requested string) bool {
+	a := strings.Join(strings.Fields(actual), "")
+	b := strings.Join(strings.Fields(requested), "")
+	return a != "" && strings.EqualFold(a, b)
+}
+
 func buildRankingsResult(raw json.RawMessage, o options, cacheHit bool, fetchedAt int64) (object, error) {
 	bad := failure("malformed_upstream_data", "Malformed WCL characterRankings response")
 	var enc rawEncounterRanking
@@ -239,12 +246,15 @@ func buildRankingsResult(raw json.RawMessage, o options, cacheHit bool, fetchedA
 	}
 	// Some responses omit the page; reject an explicit conflicting value.
 	rp := rawRankingPage{Page: o.page}
-	if json.Unmarshal(enc.CharacterRankings, &rp) != nil || rp.Rankings == nil || rp.Page != o.page {
+	if json.Unmarshal(enc.CharacterRankings, &rp) != nil || rp.Rankings == nil || rp.HasMorePages == nil || rp.Page != o.page {
 		return nil, bad
 	}
 	candidates := []object{}
 	inaccessible := 0
 	for i, r := range rp.Rankings {
+		if !sameRankingName(r.Class, o.class) || !sameRankingName(r.Spec, o.spec) {
+			return nil, bad
+		}
 		if r.Amount == nil || r.Duration == nil || !finite(*r.Amount) || !finite(*r.Duration) || *r.Duration < 0 {
 			return nil, bad
 		}
@@ -359,7 +369,7 @@ func buildRankingsResult(raw json.RawMessage, o options, cacheHit bool, fetchedA
 		},
 		"pagination": object{
 			"page":           rp.Page,
-			"has_more_pages": rp.HasMorePages,
+			"has_more_pages": *rp.HasMorePages,
 		},
 		"display": display(matched, o.limit),
 		"cache": object{

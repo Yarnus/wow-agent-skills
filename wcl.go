@@ -22,9 +22,26 @@ type options struct {
 	stats, noCache, localize, refresh, combatantInfo             bool
 }
 
+// flag.IntVar interprets leading zeros as octal.
+type decimalInt int
+
+func (v *decimalInt) String() string { return strconv.Itoa(int(*v)) }
+func (v *decimalInt) Set(s string) error {
+	n, err := strconv.Atoi(s)
+	if err == nil {
+		*v = decimalInt(n)
+	}
+	return err
+}
+
+func decimalFlag(fs *flag.FlagSet, dest *int, name string, initial int, usage string) {
+	*dest = initial
+	fs.Var((*decimalInt)(dest), name, usage)
+}
+
 func finite(n float64) bool { return !math.IsNaN(n) && !math.IsInf(n, 0) }
 func parseWCL(args []string) (options, error) {
-	var o options
+	o := options{revision: -1}
 	invalid := failure("invalid_input", "Invalid WCL command, report, IDs, range or guards")
 	if len(args) < 1 {
 		return o, invalid
@@ -52,34 +69,34 @@ func parseWCL(args []string) (options, error) {
 	fs.BoolVar(&o.noCache, "no-cache", false, "disable disk cache")
 	fs.BoolVar(&o.stats, "stats", false, "write timings and request counts to stderr")
 	if o.command != "index" {
-		fs.IntVar(&o.fight, "fight-id", 0, "attempt ID")
-		fs.IntVar(&o.limit, "limit", 100, "display limit")
+		decimalFlag(fs, &o.fight, "fight-id", 0, "attempt ID")
+		decimalFlag(fs, &o.limit, "limit", 100, "display limit")
 	}
 	var actors string
 	switch o.command {
 	case "index", "deaths":
 	case "participants":
-		fs.IntVar(&o.revision, "expected-revision", 0, "report revision")
+		decimalFlag(fs, &o.revision, "expected-revision", -1, "report revision")
 	case "events":
 		fs.Float64Var(&o.start, "start-ms", -1, "range start")
 		fs.Float64Var(&o.end, "end-ms", -1, "range end")
-		fs.IntVar(&o.actor, "actor-id", 0, "participant")
+		decimalFlag(fs, &o.actor, "actor-id", 0, "participant")
 		fs.StringVar(&o.role, "actor-role", "", "source, target or either")
 		fs.StringVar(&o.kind, "event-type", "", "damage, cast, applydebuff or removedebuff")
-		fs.IntVar(&o.spell, "spell-id", 0, "spell ID")
-		fs.IntVar(&o.revision, "expected-revision", 0, "report revision")
+		decimalFlag(fs, &o.spell, "spell-id", 0, "spell ID")
+		decimalFlag(fs, &o.revision, "expected-revision", -1, "report revision")
 	case "analyze", "death-window":
 		if o.command == "analyze" {
 			fs.StringVar(&actors, "actors", "", "comma-separated participants")
 			fs.BoolVar(&o.localize, "spells", false, "resolve displayed spell IDs in zhCN")
 		} else {
-			fs.IntVar(&o.actor, "actor-id", 0, "participant")
-			fs.IntVar(&o.ordinal, "death", 0, "death ordinal")
-			fs.IntVar(&o.revision, "expected-revision", 0, "report revision")
+			decimalFlag(fs, &o.actor, "actor-id", 0, "participant")
+			decimalFlag(fs, &o.ordinal, "death", 0, "death ordinal")
+			decimalFlag(fs, &o.revision, "expected-revision", -1, "report revision")
 			fs.Float64Var(&o.timestamp, "expected-death-timestamp", -1, "death timestamp")
 		}
-		fs.IntVar(&o.before, "before-ms", 10000, "time before death")
-		fs.IntVar(&o.after, "after-ms", 5000, "time after death")
+		decimalFlag(fs, &o.before, "before-ms", 10000, "time before death")
+		decimalFlag(fs, &o.after, "after-ms", 5000, "time after death")
 	default:
 		return o, invalid
 	}
@@ -88,7 +105,7 @@ func parseWCL(args []string) (options, error) {
 	}
 	set := map[string]bool{}
 	fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
-	if set["actor-id"] && o.actor <= 0 || set["spell-id"] && o.spell <= 0 || set["death"] && o.ordinal <= 0 || set["expected-revision"] && o.revision <= 0 {
+	if set["actor-id"] && o.actor <= 0 || set["spell-id"] && o.spell <= 0 || set["death"] && o.ordinal <= 0 || set["expected-revision"] && o.revision < 0 {
 		return o, invalid
 	}
 	switch o.command {
@@ -97,7 +114,7 @@ func parseWCL(args []string) (options, error) {
 			return o, invalid
 		}
 	case "death-window":
-		if o.actor == 0 || set["expected-revision"] != set["expected-death-timestamp"] || o.revision != 0 && (o.ordinal == 0 || !finite(o.timestamp) || o.timestamp < 0) {
+		if o.actor == 0 || set["expected-revision"] != set["expected-death-timestamp"] || set["expected-revision"] && (o.ordinal == 0 || !finite(o.timestamp) || o.timestamp < 0) {
 			return o, invalid
 		}
 		o.ids = []int{o.actor}
@@ -183,7 +200,7 @@ func (c *client) execute(o options) (object, error) {
 	if err != nil {
 		return nil, err
 	}
-	if o.revision != 0 && o.revision != c.revision {
+	if o.revision >= 0 && o.revision != c.revision {
 		return nil, failure("revision_changed", "Unexpected Report Revision")
 	}
 	if o.command == "index" {
