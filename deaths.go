@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 )
 
 func classify(s stream, f *attempt, actor int) ([]event, []object, object) {
@@ -72,11 +73,11 @@ type window struct {
 
 func planWindow(result object, f *attempt, s stream, o options) (*window, error) {
 	candidates := deathResult(result, f, s, o.actor, o.limit)
-	if len(candidates) == 0 && o.ordinal == 0 {
-		return nil, nil
-	}
-	if len(candidates) > 1 && o.ordinal == 0 {
-		result["status"] = "needs_selection"
+	if o.ordinal == 0 && len(candidates) != 1 {
+		actorsFor(result, map[int]bool{o.actor: true}, false)
+		if len(candidates) > 1 {
+			result["status"] = "needs_selection"
+		}
 		return nil, nil
 	}
 	ordinal := max(o.ordinal, 1)
@@ -147,14 +148,22 @@ func (c *client) windows(idx *reportIndex, f *attempt, s stream, o options) (obj
 	}
 	groups := merge(windows)
 	var wg sync.WaitGroup
+	var rateLimited atomic.Bool
 	sem := make(chan struct{}, 3)
 	errs := make([]error, len(groups))
 	for i, g := range groups {
 		sem <- struct{}{}
+		if rateLimited.Load() {
+			<-sem
+			break
+		}
 		wg.Go(func() {
 			defer func() { <-sem }()
 			data, err := c.pages(f.ID, g.lo, g.hi, "", 0)
 			if err != nil {
+				if e, ok := err.(*commandError); ok && e.code == "rate_limited" {
+					rateLimited.Store(true)
+				}
 				errs[i] = err
 				return
 			}

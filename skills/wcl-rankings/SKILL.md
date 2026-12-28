@@ -47,6 +47,7 @@ Optional flags:
 | `error` | Branch on `error` code: stop on `rate_limited`; fix parameters on `invalid_selection` or `invalid_input`; report `upstream_error` or `malformed_upstream_data`. |
 
 - Ranking entries are **candidates**, not automatically qualified benchmarks (`coverage.qualified_reference_samples: false`).
+- `rank_index` is the 1-based position on the upstream page before local duration filtering, not a global rank.
 - `report_accessible: true` means the entry has a usable report code and fight ID, not verified access. For selected candidates, use `wcl-data` with `report.code` and `report.fight_id` to resolve each report's own actor IDs and time bounds before querying events.
 - Always disclose kill-duration gaps, partition/patch differences, external buffs (e.g., Power Infusion), metric choice (`dps` vs `bossdps`), and inaccessible/anonymous candidates when presenting comparisons.
 
