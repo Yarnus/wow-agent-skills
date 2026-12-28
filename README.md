@@ -54,7 +54,7 @@ for name in wcl-data wcl-rankings wow-mechanics wow-localization; do
 done
 ```
 
-For manual setup, point the agent's skill discovery path at the absolute `skills/` directory. If moving the installation, preserve `build/wow` and `skills/<name>/SKILL.md` under the same root. Verify the agent lists the three names above. If upgrading from script-based copies, replace those copies with links to the checkout; there is no script fallback.
+For manual setup, point the agent's skill discovery path at the absolute `skills/` directory. If moving the installation, preserve `build/wow` and `skills/<name>/SKILL.md` under the same root. Verify that the agent lists all four skills.
 
 ## Configuration
 
@@ -124,7 +124,7 @@ The last example deliberately omits the game version. It returns `degraded` / `c
 - Rankings are stored separately in `ranking_snapshots` with a 30-minute TTL (bypassed with `--refresh` or `--no-cache`).
 - Reuse requires the same client, report and revision. Event streams must cover the requested range for the same fight and upstream Spell/type filters. Actor and time filtering happen locally. `coverage.retrieved_range_ms`, when present, describes the wider cached or merged stream.
 - `--stats` writes WCL request counts, decoded bytes, cache hits and timing to stderr. Counts include OAuth but not Wago requests.
-- Spell snapshots use separate SQLite files per requested build in `~/.cache/wow-localization`. Valid legacy snapshots can be imported once. Use `./build/wow spells 17 --refresh` to refresh the default snapshot. A build mismatch never replaces a requested build's cache. `--cache-dir DIR` selects a different location for the command, including both stores in an annotated batch.
+- Spell snapshots use separate SQLite files per requested build in `~/.cache/wow-localization`. Use `./build/wow spells 17 --refresh` to refresh the default snapshot. A build mismatch never replaces a requested build's cache. `--cache-dir DIR` selects a different location for the command, including both stores in an annotated batch.
 
 ## Updates
 
@@ -145,4 +145,4 @@ go test -race ./...
 go vet ./...
 ```
 
-Tests use synthetic HTTP responses and [de-identified fixtures](tests/fixtures/) and require no live credentials. See the [roadmap](docs/roadmap.md) for scope and [historical verification](docs/mechanics-live-verification.md) for the evidence behind the fixtures. Older verification records describe the implementation at the time, not current installation instructions.
+Tests use synthetic HTTP responses and de-identified [mechanics](tests/fixtures/mechanics/) and [WCL](tests/fixtures/wcl/) fixtures. They require no live credentials.

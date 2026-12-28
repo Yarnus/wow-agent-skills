@@ -453,8 +453,8 @@
   "knowledge_gaps": [
     "Six bounded entries are covered, including child effects and multiple spell variants, not six independent mechanics or a complete encounter. Numerical effects and full strategies remain unsupported.",
     "Source build is a snapshot, not proof of live server hotfix state or report applicability.",
-    "Detection rules remain hypotheses. In report pvQqzXGjykc1Rt8V, Revision 3, fight 2, actor 35, window [6446268, 7025007] ms, 1287265 damage and 1300685/1287036 debuff application/removal were observed; this does not establish causality or general detection validity. A separate full-fight filtered API probe returned no 1303414 events; its mapping remains unverified, not disproved.",
-    "WCL currently supports participant death windows, not arbitrary full-raid mechanic queries.",
+    "Detection rules remain hypotheses. In one Heroic death window, 1287265 damage and 1300685/1287036 debuff application/removal were observed; this does not establish causality or general detection validity. A separate full-fight filtered API probe returned no 1303414 events; its mapping remains unverified, not disproved.",
+    "Use bounded WCL events or death windows to check candidate signals in the selected attempt.",
     "Icy Veins exact build applicability and source redistribution permissions are not established.",
     "Source conflicts outside the reviewed claims have not been exhaustively investigated.",
     "Falling Debris and Virulent Spit have no direct Heroic difficulty association in the reviewed journal; their generic tooltip facts and observed Heroic events do not establish a general journal-inheritance rule.",

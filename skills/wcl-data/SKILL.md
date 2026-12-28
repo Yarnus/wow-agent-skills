@@ -5,7 +5,7 @@ description: Retrieve Warcraft Logs (WCL) Retail raid evidence from a report URL
 
 # WCL evidence
 
-Use a public or unlisted Retail raid report and a completed boss attempt. Private reports, Classic, Mythic+, rankings and full exports are unsupported.
+Use a public or unlisted Retail raid report and a completed boss attempt. Private reports, Classic, Mythic+ and full exports are unsupported. Use `wcl-rankings` for ranking candidates.
 
 ## Choose one starting command
 
@@ -14,6 +14,7 @@ Resolve the physical directory containing this `SKILL.md` (follow symlinks first
 Use privately configured `WCL_CLIENT_ID` and `WCL_CLIENT_SECRET`, or `WCL_ID` and `WCL_SECRET` when both primary variables are absent. If missing, ask for private configuration, not the values.
 
 - **Unknown attempt or player:** run `"$WOW" wcl index "$REPORT"`. Resolve `attempts[].participants` by report-local ID. Disclose how you selected “last wipe”; ask if names or attempts remain ambiguous. Skip this call when IDs and scope are known.
+- **Player specialization or role:** run `"$WOW" wcl participants "$REPORT" --fight-id 13`. Add `--expected-revision` with the revision from a prior index when available. Match by `actor_id` and check `warnings` and `specs[]`; `spec` is only the first entry when multiple specs are listed.
 - **Damage, cast or aura:** query the smallest relevant report-relative interval. For damage done use `source`; for damage taken use `target`. A damage-done URL does not select a CLI filter. Do not substitute a death review for a damage question.
 
 ```bash
@@ -53,7 +54,7 @@ Parse stdout even on exit 1 (`error` or `degraded`). Exit 0 can still require a 
 
 - Successful WCL results have `error: null` and `applicability.branch: "retail"` (inside each window for batches). Compare `identity.report_revision` before joining results. Use report-relative milliseconds; add `source.report_start_unix_ms` only for wall time. Cite report, revision, fight, actor, actual range and filters.
 - Check `coverage.query_complete` for the requested stream, not the index. `display.matched` counts all matches; `returned` is the displayed subset. If `truncated`, increase `--limit` before computing totals or inspecting the full sequence. Smaller limits do not reduce pagination. Never label a partial sum as total damage or DPS.
-- For merged or cached ranges, pagination covers `retrieved_range_ms` when present. The selected interval remains `actual_window_ms` or `query.actual_range_ms`. Only `whole_attempt_events=true` indicates full unfiltered attempt coverage; this is not a Complete Bundle.
+- For merged or cached ranges, pagination covers `retrieved_range_ms` when present. The selected interval remains `actual_window_ms` or `query.actual_range_ms`. Only `whole_attempt_events=true` indicates full unfiltered attempt coverage.
 - Preserve raw events, unknown actor warnings and timestamps. Use positive `abilityGameID` for spell names; `sourceID` and `targetID` are report-local. Separate observed events from mechanic interpretations and fault.
 
 ## Runtime

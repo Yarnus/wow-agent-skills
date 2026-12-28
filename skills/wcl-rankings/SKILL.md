@@ -7,14 +7,11 @@ description: Retrieve Warcraft Logs (WCL) Retail raid encounter character rankin
 
 Use privately configured `WCL_CLIENT_ID` and `WCL_CLIENT_SECRET`, or `WCL_ID` and `WCL_SECRET` when both primary variables are absent. If missing, ask for private configuration, not the values.
 
-Resolve `WOW` to the absolute path of the trusted checkout's `../../build/wow` relative to this file. If it is missing or not executable, stop and point to the checkout's `README.md` installation steps.
+Follow symlinks to the physical directory containing this `SKILL.md`. Set `WOW` to the absolute path of `../../build/wow` from that directory. If it is missing or not executable, stop and point to the checkout's `README.md` installation steps.
 
-## Find inputs from a report first (when comparing a user's log)
+## Compare a user's report
 
-Do not guess or fabricate a missing specialization. When starting from a report URL or code:
-
-1. Run `"$WOW" wcl index "$REPORT"` to get `encounter_id`, `difficulty_id`, and attempt duration (`end_ms - start_ms`).
-2. Run `"$WOW" wcl participants "$REPORT" --fight-id 13` to resolve the player's `class`, `spec` (`specs[]`), `role`, and `item_level`. Ask the user if `spec` is missing or ambiguous (e.g. multiple specs listed).
+Reuse matching evidence or use `wcl-data` to resolve the selected attempt (`index`) and player (`participants`). Use the attempt's `encounter_id`, `difficulty_id` and duration (`end_ms - start_ms`), plus the player's `class` and `spec`. Ask if the spec is missing or ambiguous. A wipe duration is not a kill time.
 
 ## Query rankings
 
@@ -36,7 +33,7 @@ Optional flags:
 - `--metric`: `dps` (default), `hps`, or `bossdps`. Use `bossdps` to reduce cleave/add-padding bias.
 - `--partition`: positive WCL partition ID (omit for current default partition).
 - `--page`: 1-based ranking page (default `1`).
-- `--duration-min-ms` / `--duration-max-ms`: local kill-duration bounds in ms to exclude extreme rush or slow kills.
+- `--duration-min-ms` / `--duration-max-ms`: local bounds on this page only. If no candidates match, check `pagination.has_more_pages` before concluding none exist.
 - `--include-combatant-info`: include `combatant_info` (`talents` and `gear`) when comparing builds.
 - `--limit`: display cap (default `10`).
 - `--refresh`: bypass the 30-minute TTL cache and fetch fresh data.
@@ -50,16 +47,7 @@ Optional flags:
 | `error` | Branch on `error` code: stop on `rate_limited`; fix parameters on `invalid_selection` or `invalid_input`; report `upstream_error` or `malformed_upstream_data`. |
 
 - Ranking entries are **candidates**, not automatically qualified benchmarks (`coverage.qualified_reference_samples: false`).
-- Check `report_accessible` before following a candidate into `wcl-data`. Entries with missing or anonymous report anchors have `report_accessible: false` and `report: null`.
+- `report_accessible: true` means the entry has a usable report code and fight ID, not verified access. For selected candidates, use `wcl-data` with `report.code` and `report.fight_id` to resolve each report's own actor IDs and time bounds before querying events.
 - Always disclose kill-duration gaps, partition/patch differences, external buffs (e.g., Power Infusion), metric choice (`dps` vs `bossdps`), and inaccessible/anonymous candidates when presenting comparisons.
 
-## Composition workflow
-
-1. Use `wcl index` + `wcl participants` on the user's report to determine `encounter_id`, `difficulty_id`, target duration, `class`, and `spec`.
-2. Use `wcl rankings` with a duration range around the user's kill time to select 1–3 accessible candidates.
-3. Pass each selected candidate's `report.code` and `report.fight_id` to `wcl-data` (`events`) to inspect specific divergent windows.
-4. Use `wow-localization` to translate displayed positive `abilityGameID` values into zhCN names.
-
-## Runtime
-
-Rankings are cached separately from revision-pinned report snapshots in `wcl.db` (`ranking_snapshots`, 30-minute TTL). Check `cache.hit` and `cache.fetched_at_unix_ms` when freshness matters. OAuth tokens stay in memory.
+Check `cache.hit` and `cache.fetched_at_unix_ms` when freshness matters.

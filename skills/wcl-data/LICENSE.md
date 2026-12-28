@@ -22,4 +22,4 @@ SOFTWARE.
 
 Retrieval queries and pagination validation were adapted from the MIT-licensed
 Yarnus/wcl-report-data project. Its coaching workflow and storage pipeline are
-not included. This skill has no third-party runtime dependencies.
+not included.

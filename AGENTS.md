@@ -1,6 +1,6 @@
 # Using the WoW skills
 
-Choose by the user's question. Read only the relevant skill, not the historical verification logs.
+Choose by the user's question. Read only the relevant skill.
 
 - [wcl-data](skills/wcl-data/SKILL.md): Warcraft Logs URLs, attempt selection, participant specs (`participants`), deaths, event or damage evidence. A URL with `type=damage-done` is not a request to inspect every death.
 - [wcl-rankings](skills/wcl-rankings/SKILL.md): Retail raid encounter character rankings (`rankings`) to find same-class/same-spec reference candidates.
