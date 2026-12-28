@@ -16,7 +16,7 @@ import (
 	"unicode/utf8"
 )
 
-const spellURL = "https://wago.tools/db2/SpellName/csv?locale=zhCN"
+const spellURL = "https://wago.tools/db2/SpellName/csv?locale=zhCN&product=wow"
 
 type spellInput struct {
 	ID       int     `json:"spell_id"`
@@ -194,7 +194,7 @@ func spells(args []string) (object, error) {
 	}
 	source, key := spellURL, "default"
 	if *build != "" {
-		source += "&build=" + *build
+		source = strings.TrimSuffix(spellURL, "&product=wow") + "&build=" + *build
 		key = *build
 	}
 	key += ".zhCN"
