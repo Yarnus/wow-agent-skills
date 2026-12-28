@@ -1,10 +1,11 @@
 # wow-agent-skills
 
-Three World of Warcraft skills for agents, backed by one Go executable. Use them independently or combine report evidence, encounter knowledge and Chinese spell names. Start with [AGENTS.md](AGENTS.md) for routing.
+Four World of Warcraft skills for agents, backed by one Go executable. Use them independently or combine report evidence, rankings candidates, encounter knowledge and Chinese spell names. Start with [AGENTS.md](AGENTS.md) for routing.
 
 | Skill | What it answers | Example request |
 | --- | --- | --- |
-| [wcl-data](skills/wcl-data/SKILL.md) | Completed Retail raid attempts, bounded events, participant deaths and death windows | “What hit this player in the ten seconds before death?” |
+| [wcl-data](skills/wcl-data/SKILL.md) | Completed Retail raid attempts, participant specs, bounded events, participant deaths and death windows | “What hit this player in the ten seconds before death?” |
+| [wcl-rankings](skills/wcl-rankings/SKILL.md) | Retail raid encounter character rankings for same-class/same-spec reference candidates | “Find Frost Mage parses on this boss with a similar kill time.” |
 | [wow-mechanics](skills/wow-mechanics/SKILL.md) | Reviewed Heroic Ula'tek mechanics, strategies and candidate Spell IDs | “Which aura and damage signals should I check for Volatile Purge?” |
 | [wow-localization](skills/wow-localization/SKILL.md) | Batch zhCN names for game Spell IDs | “Show the Chinese names for these abilities, keeping the IDs.” |
 
@@ -44,7 +45,7 @@ Choose **one** destination per agent. Run the following from the repository root
 root=$(pwd -P)
 dest="$HOME/.agents/skills"
 mkdir -p "$dest"
-for name in wcl-data wow-mechanics wow-localization; do
+for name in wcl-data wcl-rankings wow-mechanics wow-localization; do
   if [ -e "$dest/$name" ] || [ -L "$dest/$name" ]; then
     echo "Already exists; check $dest/$name" >&2
     continue
@@ -72,6 +73,7 @@ Replace `REPORT_CODE` with a report code or quoted official report URL. The CLI 
 ```sh
 REPORT='REPORT_CODE'
 ./build/wow wcl index "$REPORT"
+./build/wow wcl participants "$REPORT" --fight-id 13
 ./build/wow wcl deaths "$REPORT" --fight-id 13
 ./build/wow wcl death-window "$REPORT" --fight-id 13 --actor-id 8
 ./build/wow wcl analyze "$REPORT" --fight-id 13 --actors 1,5,11,6 --spells --stats
@@ -86,7 +88,25 @@ For damage done by one player, use `events` with role `source`; for damage taken
   --event-type damage --actor-id 8 --actor-role source --limit 100
 ```
 
-`--limit` truncates display after pagination. Check `coverage`, `display.matched` and `display.truncated` before aggregating. The CLI does not return rankings, DPS or a full report export.
+`--limit` truncates display after pagination. Check `coverage`, `display.matched` and `display.truncated` before aggregating. The CLI does not return a full report export.
+
+### Find reference ranking candidates
+
+Use `participants` on the user's report first to obtain `class` and `spec`, then query `rankings` with a matching kill-duration window:
+
+```sh
+./build/wow wcl rankings \
+  --encounter-id 3009 \
+  --difficulty 4 \
+  --class Mage \
+  --spec Frost \
+  --metric dps \
+  --duration-min-ms 240000 \
+  --duration-max-ms 360000 \
+  --limit 10
+```
+
+Check `report_accessible` before passing a candidate's `report.code` and `report.fight_id` to `wcl-data`. Ranking entries are candidates, not normalized benchmarks; see [wcl-rankings](skills/wcl-rankings/SKILL.md).
 
 ### Look up names and mechanics
 
@@ -100,7 +120,8 @@ The last example deliberately omits the game version. It returns `degraded` / `c
 
 ## Caching and privacy
 
-- WCL stores raw evidence, including player identities and unlisted report data, in `wow-agent-skills/wcl.db` under the OS user cache directory. Keep it private. `--no-cache` bypasses WCL disk storage; OAuth tokens remain process-local. A cache hit still requires network access to check the report revision.
+- WCL stores raw evidence, including player identities and unlisted report data, in `wow-agent-skills/wcl.db` under the OS user cache directory. Keep it private. `--no-cache` bypasses WCL disk storage; OAuth tokens remain process-local. A report cache hit still requires network access to check the report revision.
+- Rankings are stored separately in `ranking_snapshots` with a 30-minute TTL (bypassed with `--refresh` or `--no-cache`).
 - Reuse requires the same client, report and revision. Event streams must cover the requested range for the same fight and upstream Spell/type filters. Actor and time filtering happen locally. `coverage.retrieved_range_ms`, when present, describes the wider cached or merged stream.
 - `--stats` writes WCL request counts, decoded bytes, cache hits and timing to stderr. Counts include OAuth but not Wago requests.
 - Spell snapshots use separate SQLite files per requested build in `~/.cache/wow-localization`. Valid legacy snapshots can be imported once. Use `./build/wow spells 17 --refresh` to refresh the default snapshot. A build mismatch never replaces a requested build's cache. `--cache-dir DIR` selects a different location for the command, including both stores in an annotated batch.
