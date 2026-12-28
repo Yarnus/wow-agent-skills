@@ -36,4 +36,4 @@ Parse stdout even on exit 1. Check `status`, `error` and **each** result's `matc
 
 ## Cache
 
-Use `--refresh` only when new data is needed. Cache hits do not check freshness. Default and requested builds have separate snapshots under `~/.cache/wow-localization` or `--cache-dir DIR`. The CLI can import a validated legacy snapshot once. Refreshes update only SQLite.
+Use `--refresh` only when new data is needed. Cache hits do not check freshness. Default and requested builds have separate SQLite snapshots under `~/.cache/wow-localization` or `--cache-dir DIR`.

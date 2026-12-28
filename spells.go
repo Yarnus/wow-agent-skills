@@ -1,13 +1,10 @@
 package main
 
 import (
-	"bytes"
-	"crypto/sha256"
 	"database/sql"
 	"encoding/csv"
 	"encoding/json"
 	"flag"
-	"fmt"
 	"io"
 	"mime"
 	"net/http"
@@ -119,72 +116,6 @@ func fetchNames(source string) (names, string, string) {
 	return result, build, ""
 }
 
-// Import an existing validated Python snapshot once, avoiding a full Wago download.
-func legacyNames(path, source, requested string) (names, string) {
-	var envelope struct {
-		Data struct {
-			Source, Build string
-			Names         names
-		}
-		SHA256 string
-	}
-	b, err := os.ReadFile(path + ".cache")
-	if os.IsNotExist(err) {
-		b, err = os.ReadFile(path + ".json")
-		if err != nil || json.Unmarshal(b, &envelope) != nil || envelope.SHA256 == "" {
-			return nil, ""
-		}
-	} else {
-		digest, payload, ok := bytes.Cut(b, []byte("\n"))
-		if err != nil || !ok || string(digest) != fmt.Sprintf("%x", sha256.Sum256(payload)) || json.Unmarshal(payload, &envelope.Data) != nil {
-			return nil, ""
-		}
-	}
-	d := envelope.Data
-	if d.Source != source || !buildPattern.MatchString(d.Build) || requested != "" && d.Build != requested || len(d.Names) == 0 {
-		return nil, ""
-	}
-	for k, values := range d.Names {
-		n, err := strconv.Atoi(k)
-		if err != nil || n <= 0 || strconv.Itoa(n) != k || len(values) == 0 {
-			return nil, ""
-		}
-		for j, name := range values {
-			if strings.TrimSpace(name) == "" || slices.Contains(values[:j], name) {
-				return nil, ""
-			}
-		}
-	}
-	if envelope.SHA256 == "" {
-		return d.Names, d.Build
-	}
-	// Older JSON envelopes hash the sorted Python representation.
-	keys := make([]string, 0, len(d.Names))
-	for k := range d.Names {
-		keys = append(keys, k)
-	}
-	slices.Sort(keys)
-	h := sha256.New()
-	fmt.Fprintf(h, `{"build": %s, "names": {`, asciiJSON(d.Build))
-	for i, k := range keys {
-		if i > 0 {
-			io.WriteString(h, ", ")
-		}
-		fmt.Fprintf(h, `"%s": [`, k)
-		for j, name := range d.Names[k] {
-			if j > 0 {
-				io.WriteString(h, ", ")
-			}
-			io.WriteString(h, asciiJSON(name))
-		}
-		io.WriteString(h, "]")
-	}
-	fmt.Fprintf(h, `}, "source": %s}`, asciiJSON(source))
-	if fmt.Sprintf("%x", h.Sum(nil)) != envelope.SHA256 {
-		return nil, ""
-	}
-	return d.Names, d.Build
-}
 func readNames(db *sql.DB, source string, items []spellInput) (names, string) {
 	if db == nil {
 		return nil, ""
@@ -276,12 +207,6 @@ func spells(args []string) (object, error) {
 		data, actual = nil, ""
 	}
 	state, reason := "hit", ""
-	if data == nil {
-		data, actual = legacyNames(filepath.Join(*dir, key), source, *build)
-		if data != nil && !writeNames(db, source, actual, data) {
-			state, reason = "write_failed", "cache_write_failed"
-		}
-	}
 	if data == nil || *refresh {
 		fresh, version, failure := fetchNames(source)
 		reason = failure

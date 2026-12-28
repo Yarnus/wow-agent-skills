@@ -1,7 +1,6 @@
 package main
 
 import (
-	"crypto/sha256"
 	"fmt"
 	"net/http"
 	"os"
@@ -50,20 +49,21 @@ func TestSpellSnapshot(t *testing.T) {
 		t.Fatal("unexpected network request")
 	}
 }
-func TestMismatchedRefreshKeepsPythonSnapshot(t *testing.T) {
-	dir := t.TempDir()
-	payload := `{"source":"https://wago.tools/db2/SpellName/csv?locale=zhCN&build=1.2.3.4","build":"1.2.3.4","names":{"17":["original"]}}`
-	if err := os.WriteFile(dir+"/1.2.3.4.zhCN.cache", []byte(fmt.Sprintf("%x\n%s", sha256.Sum256([]byte(payload)), payload)), 0600); err != nil {
-		t.Fatal(err)
-	}
+func TestMismatchedRefreshKeepsSQLiteSnapshot(t *testing.T) {
+	args := []string{"17", "--build", "1.2.3.4", "--cache-dir", t.TempDir()}
+	build, name := "1.2.3.4", "original"
 	mockSources(t, func(*http.Request) (*http.Response, error) {
-		res := response("ID,Name_lang\n17,wrong\n")
+		res := response("ID,Name_lang\n17," + name + "\n")
 		res.Header.Set("Content-Type", "text/csv")
-		res.Header.Set("Content-Disposition", "attachment; filename=SpellName.1.2.3.5.csv")
+		res.Header.Set("Content-Disposition", "attachment; filename=SpellName."+build+".csv")
 		return res, nil
 	})
-	args := []string{"17", "--build", "1.2.3.4", "--cache-dir", dir}
-	r, _ := spells(append(args, "--refresh"))
+	r, _ := spells(args)
+	if r["cache_status"] != "stored" {
+		t.Fatal("failed to store initial snapshot", r)
+	}
+	build, name = "1.2.3.5", "wrong"
+	r, _ = spells(append(args, "--refresh"))
 	if r["error"] != "build_mismatch" || r["cache_status"] != "miss" {
 		t.Error("mismatched build stored", r)
 	}

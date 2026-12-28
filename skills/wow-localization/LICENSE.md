@@ -20,7 +20,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-CSV parsing, response filename build validation, and cache integrity checks
+CSV parsing and response filename build validation
 were adapted from ideas in the MIT-licensed Yarnus/wcl-report-data project.
 No runtime imports from that project are required. This license covers the
 skill code, not Blizzard game data retrieved through Wago Tools.
