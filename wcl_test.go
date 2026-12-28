@@ -20,7 +20,7 @@ func response(body string) *http.Response {
 const testReport = `"visibility":"public","startTime":0,"endTime":20000,"zone":{"id":1,"encounters":[{"id":99}],"difficulties":[{"id":4,"sizes":[10]}]},"masterData":{"gameVersion":1,"actors":[{"id":10,"type":"Player"},{"id":11,"type":"Player"},{"id":12,"type":"Player"},{"id":13,"type":"Player"}]},"fights":[{"id":7,"encounterID":99,"difficulty":4,"inProgress":false,"kill":false,"startTime":1000,"endTime":20000,"friendlyPlayers":[10,11,12,13]}]`
 const deaths = `[{"timestamp":2000,"type":"death","targetID":10,"feign":true},{"timestamp":8000,"type":"death","targetID":10},{"timestamp":8100,"type":"death","targetID":11},{"timestamp":8200,"type":"death","targetID":12},{"timestamp":8300,"type":"death","targetID":12}]`
 
-func synthetic(t *testing.T, reply func(int, string, object) (int, string)) *client {
+func synthetic(t testing.TB, reply func(int, string, object) (int, string)) *client {
 	t.Helper()
 	c := newClient("ABC")
 	c.key = "test"
@@ -299,6 +299,16 @@ func TestInvalidInputs(t *testing.T) {
 	for _, input := range []string{
 		"participants ABC --fight-id 7 --expected-revision -1",
 		"participants ABC --fight-id 0x10",
+		"events ABC --fight-id 7 --start-ms 0 --end-ms +Inf",
+		"events ABC --fight-id 7 --start-ms 0 --end-ms 1 --spell-id 0",
+		"events ABC --fight-id 7 --start-ms 0 --end-ms 1 --actor-id 1 --actor-role bad",
+		"events ABC --fight-id 7 --start-ms 0 --end-ms 1 --event-type=",
+		"death-window ABC --fight-id 7 --actor-id 10 --death 0",
+		"death-window ABC --fight-id 7 --actor-id 10 --expected-death-timestamp 0",
+		"death-window ABC --fight-id 7 --actor-id 10 --expected-revision 0 --expected-death-timestamp 0",
+		"death-window ABC --fight-id 7 --actor-id 10 --death 1 --expected-revision 0 --expected-death-timestamp NaN",
+		"analyze ABC --fight-id 7 --actors 1,",
+		"analyze ABC --fight-id 7 --actors 1 --before-ms -1",
 		"index https://example.org/reports/ABC",
 		"death-window ABC --fight-id 7 --actor-id 10 --expected-revision 2",
 		"analyze ABC --fight-id 7 --actors 10,10",

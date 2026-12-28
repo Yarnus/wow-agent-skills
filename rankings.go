@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/json"
-	"flag"
 	"fmt"
 	"os"
 	"regexp"
@@ -47,13 +46,10 @@ query EncounterRankings(
 `
 
 func parseRankings(args []string) (options, error) {
-	o := options{command: "rankings", metric: "dps", page: 1, limit: 10, durationMin: -1, durationMax: -1}
+	o := options{command: "rankings"}
 	invalid := failure("invalid_input", "Invalid rankings parameters")
-	fs := flag.NewFlagSet("rankings", flag.ContinueOnError)
-	fs.StringVar(&o.dir, "cache-dir", "", "SQLite cache directory")
-	fs.BoolVar(&o.noCache, "no-cache", false, "disable disk cache")
+	fs := o.wclFlags()
 	fs.BoolVar(&o.refresh, "refresh", false, "bypass cached rankings and fetch fresh data")
-	fs.BoolVar(&o.stats, "stats", false, "write timings and request counts to stderr")
 	decimalFlag(fs, &o.encounter, "encounter-id", 0, "WCL encounter ID")
 	decimalFlag(fs, &o.difficulty, "difficulty", 0, "WCL difficulty ID")
 	fs.StringVar(&o.class, "class", "", "class name (e.g. Mage)")
@@ -65,11 +61,10 @@ func parseRankings(args []string) (options, error) {
 	fs.Float64Var(&o.durationMin, "duration-min-ms", -1, "minimum kill duration in ms")
 	fs.Float64Var(&o.durationMax, "duration-max-ms", -1, "maximum kill duration in ms")
 	decimalFlag(fs, &o.limit, "limit", 10, "display limit")
-	if fs.Parse(args) != nil || fs.NArg() != 0 || emptyFlag(fs) {
+	set := parseWCLFlags(fs, args)
+	if set == nil {
 		return o, invalid
 	}
-	set := map[string]bool{}
-	fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
 	if o.encounter <= 0 || o.difficulty <= 0 || o.class == "" || o.spec == "" {
 		return o, invalid
 	}
@@ -79,10 +74,10 @@ func parseRankings(args []string) (options, error) {
 	if set["partition"] && o.partition <= 0 || o.page <= 0 || o.limit < 0 {
 		return o, invalid
 	}
-	if set["duration-min-ms"] && (!finite(o.durationMin) || o.durationMin < 0) {
+	if set["duration-min-ms"] && !validTime(o.durationMin) {
 		return o, invalid
 	}
-	if set["duration-max-ms"] && (!finite(o.durationMax) || o.durationMax < 0) {
+	if set["duration-max-ms"] && !validTime(o.durationMax) {
 		return o, invalid
 	}
 	if set["duration-min-ms"] && set["duration-max-ms"] && o.durationMin > o.durationMax {
@@ -137,8 +132,17 @@ func (c *client) storeRanking(key string, fetchedAt int64, data []byte) {
 		return
 	}
 	sum := sha256.Sum256(data)
-	if _, err := c.db.Exec(`INSERT OR REPLACE INTO ranking_snapshots VALUES(?,?,?,?)`, key, fetchedAt, data, sum[:]); err != nil {
+	now := time.Now()
+	if _, err := c.db.Exec(`INSERT INTO ranking_snapshots VALUES(?,?,?,?)
+ ON CONFLICT(query_hash) DO UPDATE SET fetched_at_unix_ms=excluded.fetched_at_unix_ms,
+ payload=excluded.payload, digest=excluded.digest
+ WHERE excluded.fetched_at_unix_ms >= ranking_snapshots.fetched_at_unix_ms
+ OR ranking_snapshots.fetched_at_unix_ms > ?`, key, fetchedAt, data, sum[:], now.UnixMilli()); err != nil {
 		fmt.Fprintln(os.Stderr, "WCL ranking cache write failed")
+		return
+	}
+	if _, err := c.db.Exec("DELETE FROM ranking_snapshots WHERE "+expiredRanking, now.Add(-rankingTTL).UnixMilli()); err != nil {
+		fmt.Fprintln(os.Stderr, "WCL ranking cache prune failed")
 	}
 }
 

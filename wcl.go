@@ -64,10 +64,7 @@ func parseWCL(args []string) (options, error) {
 	if !regexp.MustCompile(`^[a-zA-Z0-9]+$`).MatchString(o.code) {
 		return o, invalid
 	}
-	fs := flag.NewFlagSet(o.command, flag.ContinueOnError)
-	fs.StringVar(&o.dir, "cache-dir", "", "SQLite cache directory")
-	fs.BoolVar(&o.noCache, "no-cache", false, "disable disk cache")
-	fs.BoolVar(&o.stats, "stats", false, "write timings and request counts to stderr")
+	fs := o.wclFlags()
 	if o.command != "index" {
 		decimalFlag(fs, &o.fight, "fight-id", 0, "attempt ID")
 		decimalFlag(fs, &o.limit, "limit", 100, "display limit")
@@ -100,37 +97,88 @@ func parseWCL(args []string) (options, error) {
 	default:
 		return o, invalid
 	}
-	if fs.Parse(args[2:]) != nil || fs.NArg() != 0 || emptyFlag(fs) || o.command != "index" && o.fight <= 0 || min(o.limit, o.before, o.after) < 0 {
+	set := parseWCLFlags(fs, args[2:])
+	if set == nil || o.command != "index" && o.fight <= 0 || min(o.limit, o.before, o.after) < 0 {
 		return o, invalid
 	}
-	set := map[string]bool{}
-	fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
-	if set["actor-id"] && o.actor <= 0 || set["spell-id"] && o.spell <= 0 || set["death"] && o.ordinal <= 0 || set["expected-revision"] && o.revision < 0 {
+	if set["expected-revision"] && o.revision < 0 {
 		return o, invalid
 	}
 	switch o.command {
 	case "events":
-		if !finite(o.start) || !finite(o.end) || o.start < 0 || o.start >= o.end || set["actor-role"] && (o.actor == 0 || !slices.Contains([]string{"source", "target", "either"}, o.role)) || set["event-type"] && !slices.Contains([]string{"damage", "cast", "applydebuff", "removedebuff"}, o.kind) {
+		if !o.validEvents(set) {
 			return o, invalid
 		}
 	case "death-window":
-		if o.actor == 0 || set["expected-revision"] != set["expected-death-timestamp"] || set["expected-revision"] && (o.ordinal == 0 || !finite(o.timestamp) || o.timestamp < 0) {
+		if !o.validDeath(set) {
 			return o, invalid
 		}
 		o.ids = []int{o.actor}
 	case "analyze":
-		seen := map[int]bool{}
-		for _, v := range strings.Split(actors, ",") {
-			id, err := strconv.Atoi(v)
-			if err != nil || id <= 0 || seen[id] {
-				return o, invalid
-			}
-			seen[id] = true
-			o.ids = append(o.ids, id)
+		o.ids = parseActors(actors)
+		if len(o.ids) == 0 {
+			return o, invalid
 		}
 	}
 	return o, nil
 }
+
+func (o *options) wclFlags() *flag.FlagSet {
+	fs := flag.NewFlagSet(o.command, flag.ContinueOnError)
+	fs.StringVar(&o.dir, "cache-dir", "", "SQLite cache directory")
+	fs.BoolVar(&o.noCache, "no-cache", false, "disable disk cache")
+	fs.BoolVar(&o.stats, "stats", false, "write timings and request counts to stderr")
+	return fs
+}
+
+func parseWCLFlags(fs *flag.FlagSet, args []string) map[string]bool {
+	if fs.Parse(args) != nil || fs.NArg() != 0 || emptyFlag(fs) {
+		return nil
+	}
+	set := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
+	return set
+}
+
+func validTime(ms float64) bool { return finite(ms) && ms >= 0 }
+
+func (o options) validEvents(set map[string]bool) bool {
+	if !validTime(o.start) || !validTime(o.end) || o.start >= o.end {
+		return false
+	}
+	if set["actor-id"] && o.actor <= 0 || set["spell-id"] && o.spell <= 0 {
+		return false
+	}
+	if set["actor-role"] && (o.actor == 0 || !slices.Contains([]string{"source", "target", "either"}, o.role)) {
+		return false
+	}
+	return !set["event-type"] || slices.Contains([]string{"damage", "cast", "applydebuff", "removedebuff"}, o.kind)
+}
+
+func (o options) validDeath(set map[string]bool) bool {
+	if o.actor <= 0 || set["death"] && o.ordinal <= 0 {
+		return false
+	}
+	if set["expected-revision"] != set["expected-death-timestamp"] {
+		return false
+	}
+	return !set["expected-revision"] || o.ordinal > 0 && validTime(o.timestamp)
+}
+
+func parseActors(actors string) []int {
+	var ids []int
+	seen := map[int]bool{}
+	for _, v := range strings.Split(actors, ",") {
+		id, err := strconv.Atoi(v)
+		if err != nil || id <= 0 || seen[id] {
+			return nil
+		}
+		seen[id] = true
+		ids = append(ids, id)
+	}
+	return ids
+}
+
 func wcl(args []string) (object, error) {
 	o, err := parseWCL(args)
 	if err != nil {

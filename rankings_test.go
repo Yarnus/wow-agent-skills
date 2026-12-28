@@ -233,6 +233,8 @@ func TestRankingsInvalidInputs(t *testing.T) {
 		"rankings --encounter-id 3009 --difficulty 4 --class Mage --spec Frost --partition 0",
 		"rankings --encounter-id 3009 --difficulty 4 --class Mage --spec Frost --duration-min-ms 300 --duration-max-ms 100",
 		"rankings --encounter-id 3009 --difficulty 4 --class Mage --spec Frost --duration-min-ms NaN",
+		"rankings --encounter-id 3009 --difficulty 4 --class Mage --spec Frost --duration-max-ms -1",
+		"rankings --encounter-id 3009 --difficulty 4 --class Mage --spec Frost --duration-max-ms +Inf",
 		"rankings --encounter-id 3009 --difficulty 4 --class Mage --spec Frost extra",
 	} {
 		if _, err := parseWCL(strings.Fields(input)); err == nil {

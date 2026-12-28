@@ -190,8 +190,18 @@ func (c *client) store(stream string, start, end float64, data []byte) {
 		return
 	}
 	sum := sha256.Sum256(data)
-	if _, err := c.db.Exec("INSERT OR REPLACE INTO snapshots VALUES(?,?,?,?,?,?,?)", c.key, c.revision, stream, start, end, data, sum[:]); err != nil {
+	// An older request may finish after a newer revision was cached.
+	if _, err := c.db.Exec(`INSERT OR REPLACE INTO snapshots
+ SELECT ?,?,?,?,?,?,? WHERE NOT EXISTS (
+ SELECT 1 FROM snapshots WHERE report=? AND revision>? AND stream='index')`,
+		c.key, c.revision, stream, start, end, data, sum[:], c.key, c.revision); err != nil {
 		fmt.Fprintln(os.Stderr, "WCL cache write failed")
+		return
+	}
+	if stream == "index" {
+		if _, err := c.db.Exec("DELETE FROM snapshots WHERE report=? AND revision<?", c.key, c.revision); err != nil {
+			fmt.Fprintln(os.Stderr, "WCL cache prune failed")
+		}
 	}
 }
 func (c *client) indexData(verify bool) (*reportIndex, error) {

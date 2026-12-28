@@ -126,6 +126,19 @@ The last example deliberately omits the game version. It returns `degraded` / `c
 - `--stats` writes WCL request counts, decoded bytes, cache hits and timing to stderr. Counts include OAuth but not Wago requests.
 - Spell snapshots use separate SQLite files per requested build in `~/.cache/wow-localization`. Use `./build/wow spells 17 --refresh` to refresh the default snapshot. A build mismatch never replaces a requested build's cache. `--cache-dir DIR` selects a different location for the command, including both stores in an annotated batch.
 
+### Maintain the WCL cache
+
+Writing a report index removes older revisions for that client and report. Writing a ranking page removes expired pages. Manual maintenance covers **all clients and reports** in the selected `wcl.db`, needs no credentials and leaves spell databases alone.
+
+```sh
+./build/wow cache prune --dry-run
+./build/wow cache prune
+./build/wow cache clear --dry-run
+./build/wow cache clear --yes
+```
+
+Add `--cache-dir DIR` to target another WCL cache. `report_rows` and `ranking_rows` count rows selected for deletion (preview) or deleted. Prune keeps the newest indexed revision per client/report and rankings up to 30 minutes old. Clear removes all WCL rows. SQLite can reuse freed space without shrinking the database file.
+
 ## Updates
 
 From the same checkout, pull and rebuild. The mechanics snapshot is embedded at build time. Existing symlinks do not need to be recreated.
@@ -143,6 +156,7 @@ Reload the agent's skills or start a fresh session. If the checkout moved, updat
 go test ./...
 go test -race ./...
 go vet ./...
+go test -run '^$' -bench BenchmarkLargeEvents -benchmem
 ```
 
 Tests use synthetic HTTP responses and de-identified [mechanics](tests/fixtures/mechanics/) and [WCL](tests/fixtures/wcl/) fixtures. They require no live credentials.
