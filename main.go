@@ -66,7 +66,7 @@ func run(args []string) (object, error) {
 			return mechanics(args[1:])
 		}
 	}
-	return nil, errors.New("usage: wow wcl {index|events|deaths|death-window|analyze} REPORT [options] | wow spells IDS... | wow mechanics query ulatek [options]")
+	return nil, errors.New("usage: wow wcl {index|participants|events|deaths|death-window|analyze} REPORT [options] | wow wcl rankings [options] | wow spells IDS... | wow mechanics query ulatek [options]")
 }
 
 type commandError struct{ code, message string }

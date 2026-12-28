@@ -46,11 +46,11 @@ query ScopedEvents($code: String!, $fightIDs: [Int], $startTime: Float!, $endTim
 `
 
 type client struct {
-	http               *http.Client
-	token, code, key   string
-	revision           int
-	db                 *sql.DB
-	calls, hits, bytes atomic.Int64
+	http                        *http.Client
+	token, code, key, clientKey string
+	revision                    int
+	db                          *sql.DB
+	calls, hits, bytes          atomic.Int64
 }
 
 func (c *client) post(req *http.Request, out any) error {
@@ -95,35 +95,50 @@ func (c *client) login() error {
 		return failure("upstream_error", "Missing OAuth token")
 	}
 	c.token = auth.Token
+	c.clientKey = fmt.Sprintf("%x", sha256.Sum256([]byte(id)))
 	c.key = fmt.Sprintf("%x", sha256.Sum256([]byte(id+"\x00"+c.code)))
 	return nil
 }
 
-func (c *client) report(query string, vars object) (json.RawMessage, int, error) {
-	vars["code"] = c.code
+func (c *client) graphql(query string, vars object, out any) error {
 	b, err := json.Marshal(object{"query": query, "variables": vars})
 	if err != nil {
-		return nil, 0, failure("invalid_input", "Invalid query")
+		return failure("invalid_input", "Invalid query")
 	}
 	req, _ := http.NewRequest("POST", apiURL, bytes.NewReader(b))
 	req.Header.Set("Authorization", "Bearer "+c.token)
 	req.Header.Set("Content-Type", "application/json")
 	var response struct {
 		Errors []json.RawMessage
-		Data   struct {
-			ReportData struct{ Report json.RawMessage }
-		}
+		Data   json.RawMessage
 	}
 	if err := c.post(req, &response); err != nil {
+		return err
+	}
+	if len(response.Errors) > 0 {
+		return failure("upstream_error", "WCL GraphQL request failed")
+	}
+	if len(response.Data) == 0 || string(response.Data) == "null" {
+		return failure("malformed_upstream_data", "Missing GraphQL data")
+	}
+	if json.Unmarshal(response.Data, out) != nil {
+		return failure("malformed_upstream_data", "Invalid WCL GraphQL response")
+	}
+	return nil
+}
+
+func (c *client) report(query string, vars object) (json.RawMessage, int, error) {
+	vars["code"] = c.code
+	var envelope struct {
+		ReportData struct{ Report json.RawMessage }
+	}
+	if err := c.graphql(query, vars, &envelope); err != nil {
 		return nil, 0, err
 	}
-	data := response.Data.ReportData.Report
+	data := envelope.ReportData.Report
 	var meta struct {
 		Code     string
 		Revision *int
-	}
-	if len(response.Errors) > 0 {
-		return nil, 0, failure("upstream_error", "WCL GraphQL request failed")
 	}
 	if len(data) == 0 || string(data) == "null" {
 		return nil, 0, failure("report_inaccessible", "Report is inaccessible")
@@ -148,6 +163,11 @@ func (c *client) initCache(dir string) error {
 	_, err = db.Exec(`CREATE TABLE IF NOT EXISTS snapshots(
  report TEXT, revision INTEGER, stream TEXT, start REAL, end REAL, payload BLOB, digest BLOB,
  PRIMARY KEY(report,revision,stream,start,end))`)
+	if err != nil {
+		return err
+	}
+	_, err = db.Exec(`CREATE TABLE IF NOT EXISTS ranking_snapshots(
+ query_hash TEXT PRIMARY KEY, fetched_at_unix_ms INTEGER, payload BLOB, digest BLOB)`)
 	return err
 }
 func (c *client) load(stream string, start, end float64) ([]byte, float64, float64) {

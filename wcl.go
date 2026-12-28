@@ -14,20 +14,28 @@ import (
 
 type options struct {
 	command, code, dir, role, kind                               string
+	class, spec, metric                                          string
 	fight, actor, ordinal, spell, limit, before, after, revision int
-	start, end, timestamp                                        float64
+	encounter, difficulty, partition, page                       int
+	start, end, timestamp, durationMin, durationMax              float64
 	ids                                                          []int
-	stats, noCache, localize                                     bool
+	stats, noCache, localize, refresh, combatantInfo             bool
 }
 
 func finite(n float64) bool { return !math.IsNaN(n) && !math.IsInf(n, 0) }
 func parseWCL(args []string) (options, error) {
 	var o options
 	invalid := failure("invalid_input", "Invalid WCL command, report, IDs, range or guards")
-	if len(args) < 2 {
+	if len(args) < 1 {
 		return o, invalid
 	}
 	o.command = args[0]
+	if o.command == "rankings" {
+		return parseRankings(args[1:])
+	}
+	if len(args) < 2 {
+		return o, invalid
+	}
 	o.code = args[1]
 	if strings.Contains(o.code, "://") {
 		match := regexp.MustCompile(`^(?i:https://(?:(?:www|cn)\.)?warcraftlogs\.com)/reports/([A-Za-z0-9]+)/?(?:[?#].*)?$`).FindStringSubmatch(o.code)
@@ -50,6 +58,8 @@ func parseWCL(args []string) (options, error) {
 	var actors string
 	switch o.command {
 	case "index", "deaths":
+	case "participants":
+		fs.IntVar(&o.revision, "expected-revision", 0, "report revision")
 	case "events":
 		fs.Float64Var(&o.start, "start-ms", -1, "range start")
 		fs.Float64Var(&o.end, "end-ms", -1, "range end")
@@ -130,7 +140,12 @@ func wcl(args []string) (object, error) {
 			defer c.db.Close()
 		}
 	}
-	result, err := c.execute(o)
+	var result object
+	if o.command == "rankings" {
+		result, err = c.rankings(o)
+	} else {
+		result, err = c.execute(o)
+	}
 	if err == nil && o.localize {
 		annotate(result, o.dir)
 	}
@@ -187,6 +202,8 @@ func (c *client) execute(o options) (object, error) {
 	result := idx.result(c, f)
 	if o.command == "events" {
 		err = c.events(result, f, o)
+	} else if o.command == "participants" {
+		err = c.participants(result, f, o)
 	} else {
 		s, e := c.pages(f.ID, f.Start, f.End, "death", 0)
 		if e != nil {
