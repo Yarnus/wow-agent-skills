@@ -2,93 +2,58 @@
 
 Composable World of Warcraft skills for agents. Each skill provides one useful capability; the agent decides which capabilities to combine for the user's task.
 
-## Status
+## Agent entry points
 
-Three bounded vertical slices are implemented: `wcl-data` Report Index, bounded attempt event queries, and participant death discovery/windows; independent `wow-localization` batch zhCN Spell ID lookup; and `wow-mechanics` with six bounded Ula'tek knowledge entries for Heroic investigation from build 12.1.0.69587, separate strategies/signals, and optional source rechecks. Synthetic regressions and historical live source checks pass. Historical live multi-page retrieval and three-skill composition passed for one authorized Heroic Ula'tek participant window; see [live verification](docs/mechanics-live-verification.md). The event command has synthetic command coverage and one post-implementation authorized bounded live acceptance run; this is not broad report coverage. Full encounter mechanics and broader first-release capabilities remain outside these slices. Subsequent real acceptance exposed false death candidates from feigns and a blocked unknown-version mechanics query; see [P1 fixes and verification](docs/p1-acceptance-fixes.md).
+Start with [AGENTS.md](AGENTS.md) or load the skill that matches the request directly.
 
-## Use wcl-data
+| Request | Skill | Go entry point |
+| --- | --- | --- |
+| Report selection, bounded events or deaths | [wcl-data](skills/wcl-data/SKILL.md) | `build/wow wcl` |
+| Retail Heroic Ula'tek facts and candidate signals | [wow-mechanics](skills/wow-mechanics/SKILL.md) | `build/wow mechanics query` |
+| Chinese Spell ID names | [wow-localization](skills/wow-localization/SKILL.md) | `build/wow spells` |
 
-Python 3.11+ is required; there are no third-party runtime dependencies. Configure `WCL_CLIENT_ID` and `WCL_CLIENT_SECRET` privately in the environment (or the existing `WCL_ID` / `WCL_SECRET` pair), then run:
+## Shared Go CLI
+
+Build once from this checkout with Go 1.25+, CGO and a C compiler. The binary uses SQLite via `github.com/mattn/go-sqlite3` and embeds the reviewed mechanics JSON. Rebuild after updating the snapshot. No Python, database service or background process is needed to run it.
 
 ```bash
-python3 skills/wcl-data/scripts/wcl_data.py index REPORT
-python3 skills/wcl-data/scripts/wcl_data.py events REPORT --fight-id 7 \
-  --start-ms 1000 --end-ms 5000 --spell-id 1287265 --event-type damage
-python3 skills/wcl-data/scripts/wcl_data.py deaths REPORT --fight-id 7 --limit 100
-python3 skills/wcl-data/scripts/wcl_data.py death-window REPORT --fight-id 7 --actor-id 10 \
-  --death 1 --expected-revision 2 --expected-death-timestamp 12000
+go build -o build/wow .
+go test ./...
+go vet ./...
+# With mise instead of an active Go installation: mise exec go@1.25 -- go build -o build/wow .
 ```
 
-Install or copy the entire `skills/wcl-data/` directory as one independent skill. It contains its own script and license and does not import repository-root modules or the old project. See [the skill instructions](skills/wcl-data/SKILL.md) for selection, coverage, error semantics, and current limitations.
+Only WCL commands require credentials: set `WCL_CLIENT_ID` and `WCL_CLIENT_SECRET` privately, or use the `WCL_ID` / `WCL_SECRET` pair when neither primary variable is set. Pass an explicit fight ID even when the URL contains one. The Go equivalents of the independent Python commands below are `build/wow wcl`, `build/wow spells` and `build/wow mechanics query`. Put positional arguments before flags.
 
-`events` requires an explicit report-relative range and supports one optional Spell ID, one of four mechanics-oriented event types, and one attempt participant with source/target/either semantics. Filters are ANDed. Spell/type filtering is fixed and checked against returned events; participant filtering uses returned Report-local actor IDs locally. Fractional requested bounds are applied locally after an outward-rounded upstream query. Pagination and Revision checks complete before `--limit` truncates display; zero matches are a complete successful query, not an upstream error.
+```bash
+build/wow wcl index REPORT
+build/wow wcl events REPORT --fight-id 13 --start-ms 1000 --end-ms 15000 --event-type damage --stats
+build/wow wcl analyze REPORT --fight-id 13 --actors 1,5,11,6 --spells --stats
+build/wow spells 17 116 --build 12.1.0.69587
+build/wow mechanics query ulatek --branch retail --difficulty heroic
+```
 
-Death discovery and window selection exclude explicit `feign=true` events before numbering. `deaths` returns all eligible participant deaths in chronological order, with per-actor ordinals and `death_classification`; `--limit` only truncates displayed records after pagination. Use the discovery result's Report Revision, timestamp and ordinal as the paired `death-window` guards. See the skill contract for malformed flags and `no_death` semantics.
+- `analyze` shares one OAuth session, index and death search. It merges overlapping death windows, fetches up to three independent groups concurrently and follows each pagination cursor serially. Inspect each entry in `windows` for selection status and truncation. Optional `--spells` annotates only displayed positive IDs in a separate `localization` result. No report build is inferred.
+- `--stats` writes WCL HTTP request counts (including OAuth), decoded JSON bytes, cache hits and elapsed milliseconds to stderr. WCL evidence is cached in `wow-agent-skills/wcl.db` under the OS user cache directory. The database contains raw report data, including player identities and unlisted report information. Keep it private. Use `--no-cache` to bypass WCL disk reads/writes or `--cache-dir DIR` for an isolated run. Delete the database when no longer needed. Tokens stay in memory.
+- Reuse requires a live revision check, the same client, report and revision, and for event streams the same attempt, filters and full range coverage. A narrower query is clipped locally. A merged or covering stream reports its actual `retrieved_range_ms` alongside the selected range; pagination counts describe that stream. No partial page sequences are reused.
+- Spell lookups use build-specific SQLite files in `~/.cache/wow-localization`. On first use an existing validated Python snapshot (`.cache` or legacy `.json`) can be imported. A different build returned by Wago is reported but never replaces a requested build’s cache. Subsequent refreshes are independent: use `build/wow spells ... --refresh` to update the Go snapshot. An explicit `--cache-dir` applies to both stores in an annotated batch.
+- Go commands emit JSON on stdout. Errors and degraded responses exit 1. Python commands remain available for standalone skill copies.
 
-Run the synthetic regression and standalone-entrypoint tests:
+## Standalone installation
+
+Copy the complete skill directory, including scripts, license and any references. The Python 3.11+ fallbacks use only the standard library. Each skill documents the exact command substitution. Go-only batch analysis, WCL disk caching and timing flags are not available in the Python scripts.
+
+Run the standalone regression suite from the repository root:
 
 ```bash
 python3 -m unittest discover -s tests -v
 ```
 
-## Use wow-localization
+## Scope and verification
 
-No WCL credentials or report are needed. Requires Python 3.11+ with no third-party runtime dependencies. Install or copy the entire `skills/wow-localization/` directory.
+The WCL commands retrieve evidence, not precomputed rankings. The mechanics snapshot covers six bounded entries, not a complete guide. Unknown-version queries deliberately return exit 1 with usable historical knowledge; inspect `status` and `applicability`. No skill infers a report's game build from the current localization snapshot.
 
-```bash
-python3 skills/wow-localization/scripts/wow_localization.py spells 17 116 --build 12.1.0.69587
-printf '[{"spell_id":17,"original_name":"Power Word: Shield"},{"spell_id":999999999,"original_name":"Unknown"}]' | \
-  python3 skills/wow-localization/scripts/wow_localization.py spells --input -
-```
-
-Names come from Wago Tools game-data CSV, with the actual build identified by the response filename. Omitting `--build` uses a cached/default upstream snapshot, not a promise of current Retail release data. `--refresh` explicitly refreshes the cache; failures and build mismatches remain visible. Missing names retain original names and IDs.
-
-To compose with an existing `wcl-data` death-window result saved as `window.json`, extract game Spell IDs into a separate input and preserve the original evidence file:
-
-```bash
-python3 - <<'PY' > spells.json
-import json
-from pathlib import Path
-window = json.loads(Path('window.json').read_text())
-ids = sorted({e['abilityGameID'] for e in window['events']
-              if type(e.get('abilityGameID')) is int and e['abilityGameID'] > 0})
-print(json.dumps([{'spell_id': spell_id} for spell_id in ids]))
-PY
-# Run only when spells.json contains at least one ID.
-python3 skills/wow-localization/scripts/wow_localization.py spells --input spells.json > names.json
-```
-
-Join `names.json` for display only; do not rewrite `window.json`. WCL currently provides no known client build here, so do not infer build applicability from this composition. See [the localization skill](skills/wow-localization/SKILL.md) for the executable contract and [verification notes](docs/localization-verification.md) for live checks and limitations.
-
-## Use wow-mechanics
-
-Install the entire `skills/wow-mechanics/` directory. Python 3.11+ is required; no dependencies, network or WCL credentials are required for default snapshot queries.
-
-```bash
-# Unknown report version: returns scoped knowledge with exit 1 / degraded.
-python3 skills/wow-mechanics/scripts/wow_mechanics.py query ulatek \
-  --branch retail --difficulty heroic
-# Supply a patch only when known:
-python3 skills/wow-mechanics/scripts/wow_mechanics.py query ulatek \
-  --branch retail --difficulty heroic --patch 12.1
-# Exact reviewed build; optionally recheck fixed upstream sources:
-python3 skills/wow-mechanics/scripts/wow_mechanics.py query ulatek \
-  --branch retail --difficulty heroic --build 12.1.0.69587 --verify-sources
-```
-
-Unknown-version queries return exit 1 / `degraded` with `context_unknown` and null requested versions, retaining the actual snapshot build and sources. Patch-only queries deliberately return exit 1 / `degraded`: exact build applicability is unknown. They retain clearly scoped historical knowledge. Do not replace an unknown report build with the example build to suppress this warning. The snapshot covers Spectral Coils/Soul Constrictor, Poisonous Bite, Petrifying Sting, Falling Debris, Virulent Spit and Serpent's Bite / Volatile Purge, not the complete encounter. Entries include child effects and distinct spell variants; direct versus inherited/unknown difficulty support remains explicit. See [death-mechanics sources](docs/death-mechanics-source-research.md) and [bounded replay](docs/death-mechanics-verification.md).
-
-For composition, an agent can use candidate signal IDs with a bounded `wcl-data events` query or inspect an existing `death-window`, then send observed Spell IDs to `wow-localization`. There is no workflow command, arbitrary query language, complete event export, or evidence rewrite. See [the skill contract](skills/wow-mechanics/SKILL.md) and [source/verification notes](docs/mechanics-source-research.md).
-
-## First release
-
-| Skill | Responsibility | Result |
-| --- | --- | --- |
-| `wcl-data` | Discover, retrieve, and query Warcraft Logs report facts | Report Index, scoped events or statistics, coverage metadata, and evidence references |
-| `wow-mechanics` | Retrieve encounter mechanics for a specified game branch, patch, and difficulty | Sourced mechanics, handling strategies, observable signals, and knowledge gaps |
-| `wow-localization` | Resolve game IDs to localized names | Batch Spell ID lookup with locale, build, source, and match status |
-
-Start with Retail raid use cases. Additional game modes and branches require explicit support rather than silent assumptions.
+For historical evidence and limitations see [live verification](docs/mechanics-live-verification.md), [death discovery](docs/death-discovery-verification.md), [acceptance fixes](docs/p1-acceptance-fixes.md), [mechanics sources](docs/mechanics-source-research.md), [death-mechanics sources](docs/death-mechanics-source-research.md) and [bounded replay](docs/death-mechanics-verification.md).
 
 ## Design principles
 
