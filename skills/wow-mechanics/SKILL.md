@@ -7,7 +7,7 @@ description: Explain Retail Heroic Ula'tek (乌拉特克) mechanics, distinguish
 
 Confirm the boss, branch and difficulty from the request or existing attempt evidence. Ask only for missing or ambiguous identity; a boss ordinal alone is insufficient. Other encounters and difficulties are unsupported. A report, credentials and network are unnecessary for the reviewed snapshot.
 
-Resolve `WOW` to the absolute path of the trusted checkout's `../../build/wow` relative to this file. With unknown version, run:
+Resolve the physical directory containing this `SKILL.md` (follow symlinks first). Set `WOW` to the absolute path of `../../build/wow` from that directory. If it is missing or not executable, stop and point to the checkout’s `README.md` installation steps. With unknown version, run:
 
 ```bash
 "$WOW" mechanics query ulatek --branch retail --difficulty heroic
@@ -37,5 +37,3 @@ Add **one** of `--build X.Y.Z.N` or `--patch X.Y[.Z]` only if known. Do not subs
 - **Fresh source check:** add `--verify-sources` only when needed. Go requests three Wago tables and one guide concurrently (120-second timeout each). It compares selected rows and passages, not entire sources. A missing row can coexist with changed rows in `conflicts`. `source_matched` does not validate event detection or update the snapshot.
 
 Separate observations, source claims and hypotheses. Damage alone does not establish correct soaking, defensive use or avoidability. Aura removal alone does not prove a dispel; a death does not establish fault.
-
-Without the binary, replace `"$WOW" mechanics` with `python3 /absolute/path/to/wow-mechanics/scripts/wow_mechanics.py` (Python 3.11+, copied with its references). Source checks run sequentially there. Python syntax errors exit 2.

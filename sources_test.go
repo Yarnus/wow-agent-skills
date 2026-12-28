@@ -123,6 +123,64 @@ func TestVerifiedMechanics(t *testing.T) {
 		})
 	}
 }
+func TestSpellInputOrderAndFallback(t *testing.T) {
+	dir := t.TempDir()
+	path := dir + "/input.json"
+	if err := os.WriteFile(path, []byte(`[{"spell_id":17},{"spell_id":116,"original_name":"Frostbolt"},{"spell_id":17},{"spell_id":333}]`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	mockSources(t, func(*http.Request) (*http.Response, error) {
+		res := response("ID,Name_lang\n17,盾\n116,A\n116,B\n")
+		res.Header.Set("Content-Type", "text/csv")
+		res.Header.Set("Content-Disposition", "attachment; filename=SpellName.12.1.0.69587.csv")
+		return res, nil
+	})
+	// A file in place of the cache directory must not discard usable names.
+	r, err := run([]string{"spells", "--input", path, "--cache-dir", path})
+	if err != nil || r["status"] != "degraded" || r["error"] != "cache_write_failed" {
+		t.Fatal(r, err)
+	}
+	items := r["results"].([]object)
+	if len(items) != 4 {
+		t.Fatal("input order or duplicates lost")
+	}
+	for i, want := range []string{"盾", "Frostbolt", "盾", "333"} {
+		if items[i]["display_name"] != want {
+			t.Fatal(items[i])
+		}
+	}
+}
+
+func TestMechanicsSignalScope(t *testing.T) {
+	r, err := run(strings.Fields("mechanics query ulatek --branch retail --difficulty heroic"))
+	if err != nil || r["coverage"].(object)["complete_encounter"] != false {
+		t.Fatal("incorrect encounter coverage", err)
+	}
+	entries := map[string]object{}
+	for _, v := range r["mechanics"].([]any) {
+		m := v.(object)
+		entries[m["id"].(string)] = m
+	}
+	for _, key := range []string{"falling-debris", "virulent-spit"} {
+		if entries[key]["scope"].(object)["difficulty_basis"] != "observed_heroic; journal_inheritance_unverified" {
+			t.Fatal("unexpected difficulty inheritance", key)
+		}
+	}
+	roles := map[string]int{"impact": 1305878, "periodic_damage": 1316357, "pre_expiration_aura": 1312967, "periodic_aura": 1316356}
+	for _, v := range entries["volatile-purge"]["signals"].([]any) {
+		signal := v.(object)
+		role := signal["role"].(string)
+		ids := signal["spell_ids"].([]any)
+		if len(ids) != 1 || ids[0] != float64(roles[role]) {
+			t.Fatal("unexpected Purge mapping", role, ids)
+		}
+		delete(roles, role)
+	}
+	if len(roles) != 0 {
+		t.Fatal("missing Purge mapping", roles)
+	}
+}
+
 func TestInvalidContextAndInputs(t *testing.T) {
 	for _, args := range [][]string{{"--build", ""}, {"--patch", ""}, {"--patch", "12.1", "--build", "12.1.0.69587"}} {
 		r, _ := mechanics(append(strings.Fields("query ulatek --branch retail --difficulty heroic"), args...))

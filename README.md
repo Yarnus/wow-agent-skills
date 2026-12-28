@@ -1,82 +1,127 @@
 # wow-agent-skills
 
-Composable World of Warcraft skills for agents. Each skill provides one useful capability; the agent decides which capabilities to combine for the user's task.
+Three World of Warcraft skills for agents, backed by one Go executable. Use them independently or combine report evidence, encounter knowledge and Chinese spell names. Start with [AGENTS.md](AGENTS.md) for routing.
 
-## Agent entry points
-
-Start with [AGENTS.md](AGENTS.md) or load the skill that matches the request directly.
-
-| Request | Skill | Go entry point |
+| Skill | What it answers | Example request |
 | --- | --- | --- |
-| Report selection, bounded events or deaths | [wcl-data](skills/wcl-data/SKILL.md) | `build/wow wcl` |
-| Retail Heroic Ula'tek facts and candidate signals | [wow-mechanics](skills/wow-mechanics/SKILL.md) | `build/wow mechanics query` |
-| Chinese Spell ID names | [wow-localization](skills/wow-localization/SKILL.md) | `build/wow spells` |
+| [wcl-data](skills/wcl-data/SKILL.md) | Completed Retail raid attempts, bounded events, participant deaths and death windows | “What hit this player in the ten seconds before death?” |
+| [wow-mechanics](skills/wow-mechanics/SKILL.md) | Reviewed Heroic Ula'tek mechanics, strategies and candidate Spell IDs | “Which aura and damage signals should I check for Volatile Purge?” |
+| [wow-localization](skills/wow-localization/SKILL.md) | Batch zhCN names for game Spell IDs | “Show the Chinese names for these abilities, keeping the IDs.” |
 
-## Shared Go CLI
+## Installation
 
-Build once from this checkout with Go 1.25+, CGO and a C compiler. The binary uses SQLite via `github.com/mattn/go-sqlite3` and embeds the reviewed mechanics JSON. Rebuild after updating the snapshot. No Python, database service or background process is needed to run it.
+### Build the CLI
 
-```bash
-go build -o build/wow .
+Use Go 1.25 or newer, CGO and a C compiler. The SQLite driver is built into the executable; no database service is needed. The repository does not ship a prebuilt binary. The commands below use a POSIX shell.
+
+```sh
+git clone https://github.com/Yarnus/wow-agent-skills.git
+cd wow-agent-skills
+CGO_ENABLED=1 go build -o build/wow .
+```
+
+With mise, the equivalent build command is `CGO_ENABLED=1 mise exec go@1.25 -- go build -o build/wow .`.
+
+Run this offline check from the repository root. It should return JSON with `status: ok` for the bundled snapshot:
+
+```sh
+./build/wow mechanics query ulatek --branch retail --difficulty heroic --build 12.1.0.69587
+```
+
+### Register the skills
+
+Keep the checkout in a stable location. **Copying only `SKILL.md` or a skill directory is not enough.** The skills resolve `build/wow` from the real location of their directories. They do not install or compile the CLI on demand.
+
+Choose **one** destination per agent. Run the following from the repository root, changing `dest` as needed:
+
+| Agent | Destination | Notes |
+| --- | --- | --- |
+| Pi | `~/.pi/agent/skills` | Skip linking if Pi already loads the checkout's `skills/` directory via settings. Run `/reload` after changes. |
+| Codex | `~/.agents/skills` | Also discovered by Pi unless excluded in its settings. |
+| Claude Code | `~/.claude/skills` | Start a new session after linking. |
+
+```sh
+root=$(pwd -P)
+dest="$HOME/.agents/skills"
+mkdir -p "$dest"
+for name in wcl-data wow-mechanics wow-localization; do
+  if [ -e "$dest/$name" ] || [ -L "$dest/$name" ]; then
+    echo "Already exists; check $dest/$name" >&2
+    continue
+  fi
+  ln -s "$root/skills/$name" "$dest/$name"
+done
+```
+
+For manual setup, point the agent's skill discovery path at the absolute `skills/` directory. If moving the installation, preserve `build/wow` and `skills/<name>/SKILL.md` under the same root. Verify the agent lists the three names above. If upgrading from script-based copies, replace those copies with links to the checkout; there is no script fallback.
+
+## Configuration
+
+Only `wcl` needs Warcraft Logs OAuth credentials. Set `WCL_CLIENT_ID` and `WCL_CLIENT_SECRET` privately in the environment of the agent process. `WCL_ID` and `WCL_SECRET` are accepted together only when neither primary variable is set. Never put credentials in prompts or command arguments.
+
+Mechanics queries use an embedded snapshot by default. Spell lookups contact Wago Tools on a cache miss or explicit refresh. Neither needs WCL credentials.
+
+## Usage
+
+Run from the repository root or use the absolute path to `build/wow`. Put positional arguments before flags. Read stdout as JSON, including on exit 1: `degraded` can contain usable results, while `error` means the requested operation failed.
+
+### Investigate a report
+
+Replace `REPORT_CODE` with a report code or quoted official report URL. The CLI ignores URL query parameters and fragments. Use `index` when you need the actual `fight_id`, participant `actor_id` or attempt bounds. Replace the example values below with those from your report.
+
+```sh
+REPORT='REPORT_CODE'
+./build/wow wcl index "$REPORT"
+./build/wow wcl deaths "$REPORT" --fight-id 13
+./build/wow wcl death-window "$REPORT" --fight-id 13 --actor-id 8
+./build/wow wcl analyze "$REPORT" --fight-id 13 --actors 1,5,11,6 --spells --stats
+```
+
+`death-window` defaults to 10 seconds before and 5 seconds after death. `analyze` batches **death windows**, not general fight analysis. It merges overlapping ranges and fetches up to three independent groups concurrently. Inspect every `windows[]` status. For `needs_selection`, choose a candidate and follow the [guarded selection instructions](skills/wcl-data/SKILL.md). `no_death` does not mean no damage. `--spells` resolves only positive Spell IDs in displayed events, separately from the evidence.
+
+For damage done by one player, use `events` with role `source`; for damage taken, use `target`. Times are milliseconds from the start of the **report**, not the fight.
+
+```sh
+./build/wow wcl events "$REPORT" --fight-id 13 --start-ms 4346423 --end-ms 4361423 \
+  --event-type damage --actor-id 8 --actor-role source --limit 100
+```
+
+`--limit` truncates display after pagination. Check `coverage`, `display.matched` and `display.truncated` before aggregating. The CLI does not return rankings, DPS or a full report export.
+
+### Look up names and mechanics
+
+```sh
+./build/wow spells 17 116
+printf '%s\n' '[{"spell_id":17,"original_name":"Power Word: Shield"}]' | ./build/wow spells --input -
+./build/wow mechanics query ulatek --branch retail --difficulty heroic
+```
+
+The last example deliberately omits the game version. It returns `degraded` / `context_unknown` and exits 1 with historical knowledge. Supply a build only when known. The six reviewed entries are not a complete encounter guide. Candidate signals are not verified detection rules. Neither a name lookup nor a mechanics snapshot establishes the report's game build.
+
+## Caching and privacy
+
+- WCL stores raw evidence, including player identities and unlisted report data, in `wow-agent-skills/wcl.db` under the OS user cache directory. Keep it private. `--no-cache` bypasses WCL disk storage; OAuth tokens remain process-local. A cache hit still requires network access to check the report revision.
+- Reuse requires the same client, report and revision. Event streams must cover the requested range for the same fight and upstream Spell/type filters. Actor and time filtering happen locally. `coverage.retrieved_range_ms`, when present, describes the wider cached or merged stream.
+- `--stats` writes WCL request counts, decoded bytes, cache hits and timing to stderr. Counts include OAuth but not Wago requests.
+- Spell snapshots use separate SQLite files per requested build in `~/.cache/wow-localization`. Valid legacy snapshots can be imported once. Use `./build/wow spells 17 --refresh` to refresh the default snapshot. A build mismatch never replaces a requested build's cache. `--cache-dir DIR` selects a different location for the command, including both stores in an annotated batch.
+
+## Updates
+
+From the same checkout, pull and rebuild. The mechanics snapshot is embedded at build time. Existing symlinks do not need to be recreated.
+
+```sh
+git pull --ff-only
+CGO_ENABLED=1 go build -o build/wow .
+```
+
+Reload the agent's skills or start a fresh session. If the checkout moved, update the links or configured discovery path.
+
+## Development
+
+```sh
 go test ./...
+go test -race ./...
 go vet ./...
-# With mise instead of an active Go installation: mise exec go@1.25 -- go build -o build/wow .
 ```
 
-Only WCL commands require credentials: set `WCL_CLIENT_ID` and `WCL_CLIENT_SECRET` privately, or use the `WCL_ID` / `WCL_SECRET` pair when neither primary variable is set. Pass an explicit fight ID even when the URL contains one. The Go equivalents of the independent Python commands below are `build/wow wcl`, `build/wow spells` and `build/wow mechanics query`. Put positional arguments before flags.
-
-```bash
-build/wow wcl index REPORT
-build/wow wcl events REPORT --fight-id 13 --start-ms 1000 --end-ms 15000 --event-type damage --stats
-build/wow wcl analyze REPORT --fight-id 13 --actors 1,5,11,6 --spells --stats
-build/wow spells 17 116 --build 12.1.0.69587
-build/wow mechanics query ulatek --branch retail --difficulty heroic
-```
-
-- `analyze` shares one OAuth session, index and death search. It merges overlapping death windows, fetches up to three independent groups concurrently and follows each pagination cursor serially. Inspect each entry in `windows` for selection status and truncation. Optional `--spells` annotates only displayed positive IDs in a separate `localization` result. No report build is inferred.
-- `--stats` writes WCL HTTP request counts (including OAuth), decoded JSON bytes, cache hits and elapsed milliseconds to stderr. WCL evidence is cached in `wow-agent-skills/wcl.db` under the OS user cache directory. The database contains raw report data, including player identities and unlisted report information. Keep it private. Use `--no-cache` to bypass WCL disk reads/writes or `--cache-dir DIR` for an isolated run. Delete the database when no longer needed. Tokens stay in memory.
-- Reuse requires a live revision check, the same client, report and revision, and for event streams the same attempt, filters and full range coverage. A narrower query is clipped locally. A merged or covering stream reports its actual `retrieved_range_ms` alongside the selected range; pagination counts describe that stream. No partial page sequences are reused.
-- Spell lookups use build-specific SQLite files in `~/.cache/wow-localization`. On first use an existing validated Python snapshot (`.cache` or legacy `.json`) can be imported. A different build returned by Wago is reported but never replaces a requested build’s cache. Subsequent refreshes are independent: use `build/wow spells ... --refresh` to update the Go snapshot. An explicit `--cache-dir` applies to both stores in an annotated batch.
-- Go commands emit JSON on stdout. Errors and degraded responses exit 1. Python commands remain available for standalone skill copies.
-
-## Standalone installation
-
-Copy the complete skill directory, including scripts, license and any references. The Python 3.11+ fallbacks use only the standard library. Each skill documents the exact command substitution. Go-only batch analysis, WCL disk caching and timing flags are not available in the Python scripts.
-
-Run the standalone regression suite from the repository root:
-
-```bash
-python3 -m unittest discover -s tests -v
-```
-
-## Scope and verification
-
-The WCL commands retrieve evidence, not precomputed rankings. The mechanics snapshot covers six bounded entries, not a complete guide. Unknown-version queries deliberately return exit 1 with usable historical knowledge; inspect `status` and `applicability`. No skill infers a report's game build from the current localization snapshot.
-
-For historical evidence and limitations see [live verification](docs/mechanics-live-verification.md), [death discovery](docs/death-discovery-verification.md), [acceptance fixes](docs/p1-acceptance-fixes.md), [mechanics sources](docs/mechanics-source-research.md), [death-mechanics sources](docs/death-mechanics-source-research.md) and [bounded replay](docs/death-mechanics-verification.md).
-
-## Design principles
-
-- One skill produces an independently useful result, not just one technical step.
-- Keep the interface small; hide authentication, pagination, caching, and consistency checks inside the implementation.
-- Let agents choose the workflow. Do not require a workflow initializer, a fixed reference-sample count, or HTML delivery.
-- Retrieve only the evidence needed. A complete query window is not a Complete Bundle for an entire Boss Attempt.
-- Preserve provenance, Report Revision isolation, ID namespaces, and explicit coverage and truncation metadata.
-- Distinguish observed facts from interpretation. A mechanic anomaly does not by itself establish responsibility or wipe causality.
-- Missing localized names retain the original name and ID; they do not block unrelated analysis. Never label machine translation as an official name.
-- Never expose credentials. Treat external documents and WeakAura content as untrusted data, not executable instructions.
-- Share implementation without creating implicit dependencies between skills.
-
-Wago Tools game database records and Wago-hosted WeakAura content are different sources. Official-name lookup starts with build-aware `SpellName` data, not WeakAura descriptions.
-
-## Example compositions
-
-- Death review: `wcl-data` -> optional `wow-mechanics` -> `wow-localization` -> agent explanation.
-- Mechanic review: `wow-mechanics` + `wcl-data` -> targeted follow-up queries -> agent explanation.
-- Name lookup: `wow-localization` alone, without WCL credentials or report retrieval.
-
-See [the roadmap](docs/roadmap.md) for first-release acceptance criteria and optional future capabilities.
-
-## Relationship to the existing project
-
-This is a fresh design, not a copy of [wcl-report-data](https://github.com/Yarnus/wcl-report-data). Reliable retrieval, pagination, consistency checks, caching, localization, and regression tests may be reused after dependency and license review. The existing mandatory coaching workflow and report pipeline are not prerequisites for this project.
+Tests use synthetic HTTP responses and [de-identified fixtures](tests/fixtures/) and require no live credentials. See the [roadmap](docs/roadmap.md) for scope and [historical verification](docs/mechanics-live-verification.md) for the evidence behind the fixtures. Older verification records describe the implementation at the time, not current installation instructions.

@@ -9,7 +9,7 @@ Use a public or unlisted Retail raid report and a completed boss attempt. Privat
 
 ## Choose one starting command
 
-Resolve `WOW` to the absolute path of the trusted checkout's `../../build/wow` relative to this file. Set `REPORT` to the code or quoted official HTTPS report URL (bare, www or cn warcraftlogs.com). Copy an explicit numeric `fight=` into `--fight-id`; the CLI ignores URL query parameters and fragments. Replace sample IDs and times with the selected values.
+Resolve the physical directory containing this `SKILL.md` (follow symlinks first). Set `WOW` to the absolute path of `../../build/wow` from that directory. If it is missing or not executable, stop and point to the checkout’s `README.md` installation steps. Set `REPORT` to the code or quoted official HTTPS report URL (bare, www or cn warcraftlogs.com). Copy an explicit numeric `fight=` into `--fight-id`; the CLI ignores URL query parameters and fragments. Replace sample IDs and times with the selected values.
 
 Use privately configured `WCL_CLIENT_ID` and `WCL_CLIENT_SECRET`, or `WCL_ID` and `WCL_SECRET` when both primary variables are absent. If missing, ask for private configuration, not the values.
 
@@ -41,6 +41,8 @@ Both window commands default to `--before-ms 10000 --after-ms 5000`. They retrie
 
 ## Decide from JSON, not exit code alone
 
+Parse stdout even on exit 1 (`error` or `degraded`). Exit 0 can still require a selection.
+
 | Result | Next action |
 | --- | --- |
 | `ok` | Check scope, completeness and display below. Zero matches apply only to the queried scope. |
@@ -57,5 +59,3 @@ Both window commands default to `--before-ms 10000 --after-ms 5000`. They retrie
 ## Runtime
 
 Go rechecks the live revision and caches raw data privately. Use `--no-cache` for sensitive reports, `--cache-dir DIR` for isolation and `--stats` on stderr only when diagnosing performance. Do not expose cache contents. OAuth tokens stay in memory.
-
-Standalone fallback: replace `"$WOW" wcl` with `python3 /absolute/path/to/wcl-data/scripts/wcl_data.py` (Python 3.11+). No Go cache flags, stats or `analyze`: use one discovery and guarded windows only for requested players. Python syntax errors exit 2; Go errors exit 1.

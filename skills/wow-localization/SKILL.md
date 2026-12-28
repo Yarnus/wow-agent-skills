@@ -6,7 +6,7 @@ description: Look up zhCN game-data names for WoW Spell IDs, including auras and
 # Spell names
 
 1. Reuse `localization.results` from `wcl analyze --spells` if its scope and build fit. Otherwise collect distinct positive game Spell IDs from displayed `events[].abilityGameID`, including nested `windows[]`. Skip empty input. Report-local actor IDs and NPC IDs are different namespaces.
-2. Resolve `WOW` to the absolute path of the trusted checkout's `../../build/wow` relative to this file. Run **one** batch, positional IDs before flags. No WCL credentials or report are needed.
+2. Resolve the physical directory containing this `SKILL.md` (follow symlinks first). Set `WOW` to the absolute path of `../../build/wow` from that directory. If it is missing or not executable, stop and point to the checkout’s `README.md` installation steps. Run **one** batch, positional IDs before flags. No WCL credentials or report are needed.
 
 ```bash
 "$WOW" spells 17 116
@@ -34,8 +34,6 @@ Parse stdout even on exit 1. Check `status`, `error` and **each** result's `matc
 - `matched` build means the requested build matches the Wago Tools SpellName attachment. `mismatch` requires a warning and the actual build. `not_requested` or `unknown` establishes no report or current Retail applicability; the default source may be a test build.
 - `degraded` can retain usable names after a mismatch, refresh failure (`cache_status=fallback`) or write failure. `error` means invalid input or no usable data. Correct bad input; never invent translations or retry upstream failures in a loop.
 
-## Cache and fallback
+## Cache
 
-Use `--refresh` only when new data is needed. Cache hits do not check freshness. Default and requested builds have separate snapshots under `~/.cache/wow-localization` or `--cache-dir DIR`. Go can import a validated Python JSON snapshot once; subsequent SQLite refreshes are independent.
-
-Without the binary, replace `"$WOW" spells` with `python3 /absolute/path/to/wow-localization/scripts/wow_localization.py spells` (Python 3.11+). Python syntax errors exit 2.
+Use `--refresh` only when new data is needed. Cache hits do not check freshness. Default and requested builds have separate snapshots under `~/.cache/wow-localization` or `--cache-dir DIR`. The CLI can import a validated legacy snapshot once. Refreshes update only SQLite.
