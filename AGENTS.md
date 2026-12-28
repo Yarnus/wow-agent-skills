@@ -2,7 +2,8 @@
 
 Choose by the user's question. Read only the relevant skill, not the historical verification logs.
 
-- [wcl-data](skills/wcl-data/SKILL.md): Warcraft Logs URLs, attempt selection, deaths, event or damage evidence. A URL with `type=damage-done` is not a request to inspect every death. There is no rankings or DPS endpoint here.
+- [wcl-data](skills/wcl-data/SKILL.md): Warcraft Logs URLs, attempt selection, participant specs (`participants`), deaths, event or damage evidence. A URL with `type=damage-done` is not a request to inspect every death.
+- [wcl-rankings](skills/wcl-rankings/SKILL.md): Retail raid encounter character rankings (`rankings`) to find same-class/same-spec reference candidates.
 - [wow-mechanics](skills/wow-mechanics/SKILL.md): sourced Retail Heroic Ula'tek facts and candidate signals. No report needed.
 - [wow-localization](skills/wow-localization/SKILL.md): batch zhCN Spell ID names. Reuse existing annotations first.
 
