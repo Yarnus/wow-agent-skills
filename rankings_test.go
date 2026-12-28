@@ -189,6 +189,9 @@ func TestRankingsErrors(t *testing.T) {
 		{"rate_limited", "limit", "rate_limited", 429},
 		{"graphql_error", `{"errors":[{"message":"secret"}]}`, "upstream_error", 200},
 		{"missing_encounter", `{"data":{"worldData":{"encounter":null}}}`, "invalid_selection", 200},
+		{"wrong_encounter", strings.Replace(sampleRankingsBody, `"id": 3009`, `"id": 3010`, 1), "malformed_upstream_data", 200},
+		{"wrong_page", strings.Replace(sampleRankingsBody, `"page": 1`, `"page": 2`, 1), "malformed_upstream_data", 200},
+		{"invalid_page", strings.Replace(sampleRankingsBody, `"page": 1`, `"page": 0`, 1), "malformed_upstream_data", 200},
 		{"malformed_rankings", `{"data":{"worldData":{"encounter":{"id":3009,"characterRankings":{"rankings":null}}}}}`, "malformed_upstream_data", 200},
 		{"missing_duration", `{"data":{"worldData":{"encounter":{"id":3009,"characterRankings":{"rankings":[{"name":"A","amount":100}]}}}}}`, "malformed_upstream_data", 200},
 	} {

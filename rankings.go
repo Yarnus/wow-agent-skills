@@ -234,11 +234,12 @@ func (c *client) rankings(o options) (object, error) {
 func buildRankingsResult(raw json.RawMessage, o options, cacheHit bool, fetchedAt int64) (object, error) {
 	bad := failure("malformed_upstream_data", "Malformed WCL characterRankings response")
 	var enc rawEncounterRanking
-	if json.Unmarshal(raw, &enc) != nil || enc.ID <= 0 || len(enc.CharacterRankings) == 0 || string(enc.CharacterRankings) == "null" {
+	if json.Unmarshal(raw, &enc) != nil || enc.ID != o.encounter || len(enc.CharacterRankings) == 0 || string(enc.CharacterRankings) == "null" {
 		return nil, bad
 	}
-	var rp rawRankingPage
-	if json.Unmarshal(enc.CharacterRankings, &rp) != nil || rp.Rankings == nil {
+	// Some responses omit the page; reject an explicit conflicting value.
+	rp := rawRankingPage{Page: o.page}
+	if json.Unmarshal(enc.CharacterRankings, &rp) != nil || rp.Rankings == nil || rp.Page != o.page {
 		return nil, bad
 	}
 	candidates := []object{}
@@ -319,10 +320,6 @@ func buildRankingsResult(raw json.RawMessage, o options, cacheHit bool, fetchedA
 	if o.durationMax >= 0 {
 		durMax = o.durationMax
 	}
-	pageNum := rp.Page
-	if pageNum <= 0 {
-		pageNum = o.page
-	}
 	return object{
 		"status": "ok",
 		"error":  nil,
@@ -361,7 +358,7 @@ func buildRankingsResult(raw json.RawMessage, o options, cacheHit bool, fetchedA
 			"qualified_reference_samples": false,
 		},
 		"pagination": object{
-			"page":           pageNum,
+			"page":           rp.Page,
 			"has_more_pages": rp.HasMorePages,
 		},
 		"display": display(matched, o.limit),
