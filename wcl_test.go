@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 )
 
 type transport func(*http.Request) (*http.Response, error)
@@ -59,7 +60,7 @@ func TestBatchCacheAndRevision(t *testing.T) {
 		rev := int(revision.Load())
 		switch q {
 		case reportQuery:
-			return rev, testReport
+			return rev, strings.Replace(testReport, `"actors":[`, `"actors":[{"id":99,"type":"Player"},`, 1)
 		case eventQuery:
 			if v["filterExpression"] == "type = 'death'" {
 				return rev, page(deaths, "null")
@@ -82,6 +83,12 @@ func TestBatchCacheAndRevision(t *testing.T) {
 	if result["window_groups"] != 1 || windows.Load() != 1 || items[0]["display"].(object)["matched"] != 1 || items[1]["display"].(object)["matched"] != 2 || items[2]["status"] != "needs_selection" || items[3]["status"] != "no_death" {
 		t.Fatal("incorrect window grouping or classification")
 	}
+	for i, item := range items {
+		actors := item["actors"].([]object)
+		if len(actors) != 1 || actors[0]["actor_id"] != o.ids[i] {
+			t.Errorf("%s: expected only actor %d, got %v", item["status"], o.ids[i], actors)
+		}
+	}
 	if items[1]["death_classification"].(object)["excluded_feign_count"] != 1 {
 		t.Fatal("feign included")
 	}
@@ -99,6 +106,44 @@ func TestBatchCacheAndRevision(t *testing.T) {
 		t.Fatal("cache reused across revisions", err)
 	}
 }
+func TestBatchStopsSchedulingAfterRateLimit(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := newClient("ABC")
+		release := make(chan struct{})
+		c.http.Transport = transport(func(*http.Request) (*http.Response, error) {
+			<-release
+			r := response("")
+			r.StatusCode = http.StatusTooManyRequests
+			return r, nil
+		})
+		o := optionsFor(t, "analyze ABC --fight-id 7 --actors 10,11,12,13 --before-ms 10 --after-ms 10")
+		f := &attempt{ID: 7, End: 20000}
+		var s stream
+		for i, id := range o.ids {
+			f.Players = append(f.Players, participant{ID: id})
+			s.Events = append(s.Events, event{Timestamp: float64(i+1) * 1000, TargetID: &id, Type: "death"})
+		}
+		go func() {
+			result, err := c.windows(&reportIndex{}, f, s, o)
+			if result != nil || err == nil || errorResult(err)["error"] != "rate_limited" {
+				t.Errorf("expected rate_limited without partial results, got %v, %v", result, err)
+			}
+		}()
+		synctest.Wait()
+		if n := c.calls.Load(); n != 3 {
+			close(release)
+			t.Fatalf("expected three active groups, got %d", n)
+		}
+		release <- struct{}{} // Return one 429 while the other two groups remain blocked.
+		synctest.Wait()
+		close(release)
+		synctest.Wait()
+		if n := c.calls.Load(); n != 3 {
+			t.Errorf("queued group started after 429: %d requests", n)
+		}
+	})
+}
+
 func TestGuardsAndPagination(t *testing.T) {
 	for _, mode := range []string{"valid", "revision", "stale", "missing", "cursor", "feign", "target", "order", "filter", "selected"} {
 		t.Run(mode, func(t *testing.T) {
